@@ -604,12 +604,7 @@ const notifiedStatusOwners = new Set();
         }
 
         try {
-          const reactionKey = {
-            remoteJid: "status@broadcast",
-            id: status.key.id,
-            fromMe: false,
-            participant: statusOwner
-          };
+          const reactionKey = status.key;
 
           if (!statusOwner) {
             console.log("⚠️ STATUS LIKE SKIPPED: owner unknown");
