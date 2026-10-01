@@ -516,14 +516,8 @@ const notifiedStatusOwners = new Set();
         try {
           await sock.sendMessage(ownerJid, {
             text:
-              "🛡️ ANTI-DELETE\n\n" +
-              "🗑️ Message imefutwa.\n\n" +
-              "👤 Sender ID:\n" +
-              senderId +
-              "\n\n" +
-              (original
-                ? "📩 Deleted message:\n" + original
-                : "⚠️ Original ilikuwa media/non-text.")
+              "👤 Sender ID: " + senderId +
+              "\n📩 Deleted message: " + (original || "[MEDIA/NON-TEXT]")
           });
 
           console.log("✅ ANTI-DELETE SENT TO OWNER");
