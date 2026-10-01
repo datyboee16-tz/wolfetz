@@ -13,9 +13,10 @@ const path = require("path");
 const AUTH_DIR = "./auth_info";
 const PREFIX = "!";
 
-let reconnectTimer = null;
-let starting = false;
-const messageStore = new Map();
+const OWNER_JID = "255658178812@s.whatsapp.net";
+const CLIENT_LIMIT = Infinity;
+const sessionRuntime = new Map();
+const sessionSockets = new Map();
 
 const CLIENTS_DIR = path.join(__dirname, "clients");
 const CLIENT_CONFIG = path.join(CLIENTS_DIR, "config.json");
@@ -30,6 +31,21 @@ function loadClientConfig() {
       clients: {}
     };
   }
+}
+
+function saveClientConfig(config) {
+  fs.mkdirSync(CLIENTS_DIR, { recursive: true });
+  fs.writeFileSync(CLIENT_CONFIG, JSON.stringify(config, null, 2));
+}
+
+function normalizePhone(input) {
+  let phone = (input || "").replace(/\\D/g, "");
+
+  if (phone.startsWith("0")) {
+    phone = "255" + phone.slice(1);
+  }
+
+  return phone;
 }
 
 function isClientApproved(jid) {
@@ -107,17 +123,39 @@ const OWNER_MENU = `
 ╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
 `;
 
-async function startBot() {
-  if (starting) return;
-  starting = true;
+async function startBot(
+  sessionId = "owner",
+  authDir = AUTH_DIR,
+  sessionJid = OWNER_JID
+) {
+  let runtime = sessionRuntime.get(sessionId);
+
+  if (!runtime) {
+    runtime = {
+      starting: false,
+      reconnectTimer: null,
+      stopping: false
+    };
+    sessionRuntime.set(sessionId, runtime);
+  }
+
+  if (runtime.starting) return;
+  runtime.starting = true;
+
+  const messageStore = new Map();
+  let pairingRequested = false;
 
   try {
-    if (process.env.PAIRING_RESET === "true" && !globalThis.wolfePairingResetDone) {
+    if (
+      sessionId === "owner" &&
+      process.env.PAIRING_RESET === "true" &&
+      !globalThis.wolfePairingResetDone
+    ) {
       globalThis.wolfePairingResetDone = true;
-      console.log("🧹 Resetting Railway auth files...");
-      if (fs.existsSync(AUTH_DIR)) {
-        for (const file of fs.readdirSync(AUTH_DIR)) {
-          const fullPath = path.join(AUTH_DIR, file);
+      console.log("🧹 Resetting owner auth files...");
+      if (fs.existsSync(authDir)) {
+        for (const file of fs.readdirSync(authDir)) {
+          const fullPath = path.join(authDir, file);
           try {
             if (fs.lstatSync(fullPath).isFile()) {
               fs.unlinkSync(fullPath);
@@ -130,7 +168,7 @@ async function startBot() {
     }
 
     const { state, saveCreds } =
-      await useMultiFileAuthState(AUTH_DIR);
+      await useMultiFileAuthState(authDir);
 
     const agent = new https.Agent({
       keepAlive: true,
@@ -150,6 +188,8 @@ async function startBot() {
       syncFullHistory: false,
       generateHighQualityLinkPreview: false
     });
+
+    sessionSockets.set(sessionId, sock);
 
     sock.ev.on("creds.update", saveCreds);
 
@@ -176,19 +216,82 @@ async function startBot() {
       }
     }
 
-    sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
+    sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
         console.log("📱 Scan QR:");
         qrcode.generate(qr, { small: true });
       }
 
+      // CLIENT SESSION PAIRING
+      if (
+        sessionId !== "owner" &&
+        !state.creds.registered &&
+        qr &&
+        !pairingRequested
+      ) {
+        pairingRequested = true;
+
+        setTimeout(async () => {
+          try {
+            const phone = sessionJid.replace("@s.whatsapp.net", "");
+            const code = await sock.requestPairingCode(phone);
+
+            console.log(`📱 CLIENT PAIRING [${phone}]: ${code}`);
+
+            const ownerSock = sessionSockets.get("owner");
+
+            if (ownerSock) {
+              await ownerSock.sendMessage(OWNER_JID, {
+                text:
+                  `🐺 WOLFE TZ CLIENT SESSION\n\n` +
+                  `📱 Number: ${phone}\n` +
+                  `🔐 Pairing Code: ${code}\n\n` +
+                  `👑 Owner approval required.`
+              });
+            }
+          } catch (err) {
+            pairingRequested = false;
+            console.error(
+              `❌ CLIENT PAIRING ERROR [${sessionJid}]:`,
+              err?.message || err
+            );
+          }
+        }, 2500);
+      }
+
       if (connection === "open") {
-        starting = false;
-        console.log("🟢 WOLFE TZ ONLINE");
+        runtime.starting = false;
+
+        if (sessionId === "owner") {
+          console.log("🟢 WOLFE TZ OWNER ONLINE");
+        } else {
+          const config = loadClientConfig();
+
+          if (config.clients?.[sessionJid]) {
+            config.clients[sessionJid].status = "online";
+            config.clients[sessionJid].approved = true;
+            config.clients[sessionJid].lastOnline =
+              new Date().toISOString();
+            saveClientConfig(config);
+          }
+
+          console.log(`🟢 WOLFE CLIENT ONLINE: ${sessionJid}`);
+        }
       }
 
       if (connection === "close") {
-        starting = false;
+        runtime.starting = false;
+
+        if (sessionId !== "owner") {
+          const config = loadClientConfig();
+
+          if (config.clients?.[sessionJid]) {
+            config.clients[sessionJid].status = "offline";
+            config.clients[sessionJid].lastOffline =
+              new Date().toISOString();
+            saveClientConfig(config);
+          }
+        }
 
         const code =
           lastDisconnect?.error?.output?.statusCode;
@@ -202,17 +305,17 @@ async function startBot() {
 
         if (code === DisconnectReason.restartRequired) {
           console.log("♻️ WhatsApp requested socket restart...");
-          reconnectTimer = null;
-          startBot();
+          runtime.reconnectTimer = null;
+          startBot(sessionId, authDir, sessionJid);
           return;
         }
 
-        if (!reconnectTimer) {
+        if (!runtime.reconnectTimer) {
           console.log("🔄 Reconnecting in 5 seconds...");
 
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null;
-            startBot();
+          runtime.reconnectTimer = setTimeout(() => {
+            runtime.reconnectTimer = null;
+            startBot(sessionId, authDir, sessionJid);
           }, 5000);
         }
       }
@@ -288,21 +391,82 @@ async function startBot() {
 
         let reply = null;
 
-        // 📋 MENU IS AVAILABLE TO EVERYONE
-        if (command === "!menu") {
-          const config = loadClientConfig();
-          reply = jid === config.owner ? OWNER_MENU : CLIENT_MENU;
+        // 👑 OWNER + CLIENT COMMAND ROUTING
+        const isOwnerSession = sessionId === "owner" && jid === OWNER_JID;
 
-        } else if (!isClientApproved(jid)) {
+        if (command === "!menu") {
+          reply = isOwnerSession ? OWNER_MENU : CLIENT_MENU;
+
+        } else if (command === "!clients") {
+          if (!isOwnerSession) {
+            reply = "🔐 OWNER ONLY\n\n👑 Only WOLFE TZ owner can manage clients.";
+          } else {
+            const config = loadClientConfig();
+            const clients = Object.entries(config.clients || {});
+
+            reply = clients.length
+              ? "👑 WOLFE CLIENTS\\n\\n" +
+                clients.map(([id, c], i) =>
+                  `${i + 1}. ${id} — ${c.status === "online" ? "🟢 ONLINE" : c.status === "starting" ? "🟡 STARTING" : "🔴 OFFLINE"}`
+                ).join("\\n")
+              : "👑 WOLFE CLIENTS\\n\\n📭 No clients yet.";
+          }
+
+        } else if (command === "!addclient") {
+          if (!isOwnerSession) {
+            reply = "🔐 OWNER ONLY\\n\\n👑 Only WOLFE TZ owner can add clients.";
+          } else {
+            const phone = normalizePhone(args);
+            const ownerPhone = OWNER_JID.replace("@s.whatsapp.net", "");
+
+            if (!phone || phone.length < 10) {
+              reply = "❌ Tumia: !addclient 2557XXXXXXXX";
+            } else if (phone === ownerPhone) {
+              reply = "❌ Owner account tayari ni WOLFE TZ owner.";
+            } else {
+              const config = loadClientConfig();
+              const clients = config.clients || {};
+              const clientJid = `${phone}@s.whatsapp.net`;
+
+              if (clients[clientJid]) {
+                reply = `⚠️ Client ${phone} tayari ipo.`;
+              } else if (Object.keys(clients).length >= CLIENT_LIMIT) {
+                reply = `❌ Client limit imefika: ${CLIENT_LIMIT}.`;
+              } else {
+                config.clients[clientJid] = {
+                  approved: true,
+                  status: "starting",
+                  createdAt: new Date().toISOString()
+                };
+
+                saveClientConfig(config);
+
+                const clientDir = path.join(
+                  AUTH_DIR,
+                  "clients",
+                  phone
+                );
+
+                const clientSessionId = `client:${phone}`;
+
+                void startBot(
+                  clientSessionId,
+                  clientDir,
+                  clientJid
+                );
+
+                reply =
+                  `🐺 WOLFE TZ CLIENT\\n\\n` +
+                  `📱 Number: ${phone}\\n` +
+                  `🟡 Session: STARTING\\n\\n` +
+                  `🔐 Pairing code itatumwa kwa Owner.\\n` +
+                  `👑 Mpe client code hiyo ili a-link WhatsApp yake.`;
+              }
+            }
+          }
+
+        } else if (sessionId === "owner" && !isClientApproved(jid)) {
           reply = "🔐 WOLFE TZ\n\n⏳ Account haija-approveiwa na Admin.\n👑 Subiri owner approval.";
-        } else if (jid === "255658178812@s.whatsapp.net" && command === "!clients") {
-          const config = loadClientConfig();
-          const clients = Object.entries(config.clients || {});
-          reply = clients.length
-            ? "👑 WOLFE CLIENTS\\n\\n" + clients.map(([id, c], i) =>
-                `${i + 1}. ${id} — ${c.approved ? "🟢 APPROVED" : "🟡 PENDING"}`
-              ).join("\\n")
-            : "👑 WOLFE CLIENTS\\n\\n📭 No clients yet.";
         } else if (command === "!ping") {
           reply =
             "╭━━〔 💜 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 〕━━╮\n" +
@@ -535,16 +699,16 @@ const notifiedStatusOwners = new Set();
 
 
   } catch (err) {
-    starting = false;
+    runtime.starting = false;
     console.error("❌ BOT ERROR:", err.message);
 
-    if (!reconnectTimer) {
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        startBot();
+    if (!runtime.reconnectTimer) {
+      runtime.reconnectTimer = setTimeout(() => {
+        runtime.reconnectTimer = null;
+        startBot(sessionId, authDir, sessionJid);
       }, 5000);
     }
   }
 }
 
-startBot();
+startBot("owner", AUTH_DIR, OWNER_JID);
