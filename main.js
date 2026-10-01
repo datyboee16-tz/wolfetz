@@ -328,6 +328,7 @@ async function startBot(
         if (!msg.message || msg.key?.fromMe) continue;
 
         const jid = msg.key?.remoteJid;
+        if (sessionId === "owner") console.log("OWNER MESSAGE JID:", msg.key?.remoteJid, "ALT:", msg.key?.remoteJidAlt);
         if (!jid) continue;
 
         // 🛡️ SAVE MESSAGE FOR ANTI-DELETE
@@ -392,7 +393,7 @@ async function startBot(
         let reply = null;
 
         // 👑 OWNER + CLIENT COMMAND ROUTING
-        const isOwnerSession = sessionId === "owner" && jid === OWNER_JID;
+        const isOwnerSession = sessionId === "owner" && (jid === OWNER_JID || msg.key?.remoteJidAlt === OWNER_JID);
 
         if (command === "!menu") {
           reply = isOwnerSession ? OWNER_MENU : CLIENT_MENU;
