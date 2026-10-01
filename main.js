@@ -325,7 +325,7 @@ async function startBot(
       if (type !== "notify") return;
 
       for (const msg of messages) {
-        if (!msg.message || msg.key?.fromMe) continue;
+        if (!msg.message) continue;
 
         const jid = msg.key?.remoteJid;
         if (sessionId === "owner") console.log("OWNER MESSAGE JID:", msg.key?.remoteJid, "ALT:", msg.key?.remoteJidAlt);
