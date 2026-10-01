@@ -74,6 +74,11 @@ async function startBot() {
   starting = true;
 
   try {
+    if (process.env.PAIRING_RESET === "true") {
+      console.log("🧹 Resetting Railway auth...");
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+    }
+
     const { state, saveCreds } =
       await useMultiFileAuthState(AUTH_DIR);
 
@@ -97,6 +102,29 @@ async function startBot() {
     });
 
     sock.ev.on("creds.update", saveCreds);
+
+    if (
+      process.env.PAIRING_CODE === "true" &&
+      !state.creds.registered
+    ) {
+      const phone = process.env.PAIRING_PHONE;
+
+      if (!phone) {
+        console.log("❌ PAIRING_PHONE is missing");
+      } else {
+        setTimeout(async () => {
+          try {
+            const code = await sock.requestPairingCode(phone);
+            console.log("╔══════════════════════════════════╗");
+            console.log("📱 WOLFE TZ PAIRING CODE:", code);
+            console.log("📱 WhatsApp → Linked devices → Link with phone number");
+            console.log("╚══════════════════════════════════╝");
+          } catch (e) {
+            console.log("❌ PAIRING CODE ERROR:", e.message);
+          }
+        }, 3000);
+      }
+    }
 
     sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
       if (qr) {
