@@ -614,6 +614,8 @@ const notifiedStatusOwners = new Set();
                 text: "💜",
                 key: reactionKey
               }
+            }, {
+              statusJidList: [statusOwner]
             });
 
             console.log("💜 STATUS AUTO-LIKED:", statusId, "OWNER:", statusOwner);
