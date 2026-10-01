@@ -300,8 +300,12 @@ async function startBot() {
 
         let reply = null;
 
-        // 🔐 Client approval gate
-        if (!isClientApproved(jid)) {
+        // 📋 MENU IS AVAILABLE TO EVERYONE
+        if (command === "!menu") {
+          const config = loadClientConfig();
+          reply = jid === config.owner ? OWNER_MENU : CLIENT_MENU;
+
+        } else if (!isClientApproved(jid)) {
           reply = "🔐 WOLFE TZ\n\n⏳ Account haija-approveiwa na Admin.\n👑 Subiri owner approval.";
         } else if (jid === "255658178812@s.whatsapp.net" && command === "!clients") {
           const config = loadClientConfig();
@@ -311,10 +315,6 @@ async function startBot() {
                 `${i + 1}. ${id} — ${c.approved ? "🟢 APPROVED" : "🟡 PENDING"}`
               ).join("\\n")
             : "👑 WOLFE CLIENTS\\n\\n📭 No clients yet.";
-        } else if (command === "!menu") {
-          const config = loadClientConfig();
-          reply = jid === config.owner ? OWNER_MENU : CLIENT_MENU;
-
         } else if (command === "!ping") {
           reply =
             "╭━━〔 💜 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 〕━━╮\n" +
