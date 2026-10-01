@@ -74,7 +74,8 @@ async function startBot() {
   starting = true;
 
   try {
-    if (process.env.PAIRING_RESET === "true") {
+    if (process.env.PAIRING_RESET === "true" && !globalThis.wolfePairingResetDone) {
+      globalThis.wolfePairingResetDone = true;
       console.log("🧹 Resetting Railway auth files...");
       if (fs.existsSync(AUTH_DIR)) {
         for (const file of fs.readdirSync(AUTH_DIR)) {
