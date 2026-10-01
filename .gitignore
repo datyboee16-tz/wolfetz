@@ -1,0 +1,9 @@
+node_modules/
+auth_info/
+auth_info*/
+*.tar.gz
+.env
+*.backup
+*.bak
+*.stable
+*.working-backup
