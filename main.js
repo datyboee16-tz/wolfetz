@@ -37,10 +37,10 @@ function isClientApproved(jid) {
   return jid === config.owner || config.clients?.[jid]?.approved === true;
 }
 
-const MENU = `
-╭━━━〔 💜 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 👑 〕━━━╮
+const CLIENT_MENU = `
+╭━━━〔 💜 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 〕━━━╮
 ┃
-┃        ✦ 𝐒𝐌𝐀𝐑𝐓 𝐀𝐒𝐒𝐈𝐒𝐓𝐀𝐍𝐓 ✦
+┃       ✦ 𝐒𝐌𝐀𝐑𝐓 𝐀𝐒𝐒𝐈𝐒𝐓𝐀𝐍𝐓 ✦
 ┃
 ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
 ┃
@@ -56,16 +56,54 @@ const MENU = `
 ┃
 ┃  🛡️ 𝐒𝐘𝐒𝐓𝐄𝐌
 ┃
-┃  🗑️ Anti-Delete    • 𝐀𝐂𝐓𝐈𝐕𝐄
-┃  👀 Status View    • 𝐀𝐂𝐓𝐈𝐕𝐄
-┃  💜 Status React   • 𝐀𝐂𝐓𝐈𝐕𝐄
-┃  🤖 Auto Reply     • 𝐀𝐂𝐓𝐈𝐕𝐄
+┃  🗑️ Anti-Delete  • 𝐀𝐂𝐓𝐈𝐕𝐄
+┃  👀 Status View  • 𝐀𝐂𝐓𝐈𝐕𝐄
+┃  💜 Status React • 𝐀𝐂𝐓𝐈𝐕𝐄
+┃  🤖 Auto Reply   • 𝐀𝐂𝐓𝐈𝐕𝐄
 ┃
 ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
 ┃
 ┃        💜 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 💜
-┃      𝐒𝐌𝐀𝐑𝐓 • 𝐅𝐀𝐒𝐓 • 𝐂𝐋𝐄𝐀𝐍
+┃       𝐁𝐮𝐢𝐥𝐭 𝐟𝐫𝐨𝐦 𝐙𝐞𝐫𝐨.
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+`;
+
+const OWNER_MENU = `
+╭━━━〔 👑 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 👑 〕━━━╮
 ┃
+┃       ✦ 𝐅𝐔𝐋𝐋 𝐂𝐎𝐍𝐓𝐑𝐎𝐋 ✦
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  💎 𝐌𝐀𝐈𝐍 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
+┃
+┃  💜 !menu
+┃  ⚡ !ping
+┃  🟢 !alive
+┃  👤 !info
+┃  🔊 !tts <text>
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  👑 𝐎𝐖𝐍𝐄𝐑 / 𝐀𝐃𝐌𝐈𝐍
+┃
+┃  👥 !clients
+┃  ➕ Add / Approve Clients
+┃  🟡 Pending Clients
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  🛡️ 𝐒𝐘𝐒𝐓𝐄𝐌
+┃
+┃  🗑️ Anti-Delete  • 𝐀𝐂𝐓𝐈𝐕𝐄
+┃  👀 Status View  • 𝐀𝐂𝐓𝐈𝐕𝐄
+┃  💜 Status React • 𝐀𝐂𝐓𝐈𝐕𝐄
+┃  🤖 Auto Reply   • 𝐀𝐂𝐓𝐈𝐕𝐄
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃        👑 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 👑
+┃       𝐅𝐔𝐋𝐋 𝐂𝐎𝐍𝐓𝐑𝐎𝐋
 ╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
 `;
 
@@ -274,7 +312,8 @@ async function startBot() {
               ).join("\\n")
             : "👑 WOLFE CLIENTS\\n\\n📭 No clients yet.";
         } else if (command === "!menu") {
-          reply = MENU;
+          const config = loadClientConfig();
+          reply = jid === config.owner ? OWNER_MENU : CLIENT_MENU;
 
         } else if (command === "!ping") {
           reply =
