@@ -606,20 +606,23 @@ const notifiedStatusOwners = new Set();
         try {
           const reactionKey = {
             remoteJid: "status@broadcast",
-            id: statusId,
+            id: status.key.id,
             fromMe: false,
-            participant:
-              status.key?.participantPn ||
-              status.key?.senderPn ||
-              status.key?.participant
+            participant: statusOwner
           };
 
-          await sock.sendMessage("status@broadcast", {
-            react: {
-              text: "💜",
-              key: reactionKey
-            }
-          });
+          if (!statusOwner) {
+            console.log("⚠️ STATUS LIKE SKIPPED: owner unknown");
+          } else {
+            await sock.sendMessage("status@broadcast", {
+              react: {
+                text: "💜",
+                key: reactionKey
+              }
+            });
+
+            console.log("💜 STATUS AUTO-LIKED:", statusId, "OWNER:", statusOwner);
+          }
 
           console.log("💜 STATUS REACTION SENT:", statusId);
           console.log("💜 REACTION PARTICIPANT:", reactionKey.participant);
