@@ -275,19 +275,7 @@ async function startBot() {
 
         console.log("📩 COMMAND:", command);
 
-        // ❤️ Auto react
-        try {
-          await sock.sendMessage(jid, {
-            react: {
-              text: "💜",
-              key: msg.key
-            }
-          });
-        } catch (e) {
-          console.log("⚠️ Auto-react failed:", e.message);
-        }
-
-        // ⌨️ Typing - START NOW, STOP AFTER 60 SECONDS
+        // ❤️ Auto react disabled for incoming chat messages\n\n        // ⌨️ Typing - START NOW, STOP AFTER 60 SECONDS
         try {
           await sock.sendPresenceUpdate("composing", jid);
 
