@@ -75,8 +75,19 @@ async function startBot() {
 
   try {
     if (process.env.PAIRING_RESET === "true") {
-      console.log("🧹 Resetting Railway auth...");
-      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      console.log("🧹 Resetting Railway auth files...");
+      if (fs.existsSync(AUTH_DIR)) {
+        for (const file of fs.readdirSync(AUTH_DIR)) {
+          const fullPath = path.join(AUTH_DIR, file);
+          try {
+            if (fs.lstatSync(fullPath).isFile()) {
+              fs.unlinkSync(fullPath);
+            }
+          } catch (e) {
+            console.log("⚠️ Could not remove:", file, e.message);
+          }
+        }
+      }
     }
 
     const { state, saveCreds } =
