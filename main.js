@@ -18,6 +18,7 @@ const OWNER_JID = "255658178812@s.whatsapp.net";
 const CLIENT_LIMIT = Infinity;
 const sessionRuntime = new Map();
 const sessionSockets = new Map();
+const aiHumanPause = new Map();
 
 const CLIENTS_DIR = path.join(__dirname, "clients");
 const CLIENT_CONFIG = path.join(CLIENTS_DIR, "config.json");
@@ -365,6 +366,7 @@ async function startBot(
             jid,
             key: msg.key,
             message: msg.message,
+            senderName: msg.pushName || msg.key?.participant || msg.key?.remoteJid || "Unknown",
             text:
               msg.message?.conversation ||
               msg.message?.extendedTextMessage?.text ||
@@ -379,6 +381,11 @@ async function startBot(
             const firstKey = messageStore.keys().next().value;
             messageStore.delete(firstKey);
           }
+        }
+
+        if (msg.key?.fromMe && jid) {
+          aiHumanPause.set(jid, Date.now() + 120000);
+          console.log("⏸️ AI HUMAN PAUSE:", jid, "120s");
         }
 
         const text =
@@ -401,17 +408,23 @@ async function startBot(
 
         if (text && !text.startsWith(PREFIX) && !msg.key?.fromMe) {
           try {
-            const aiReply = getReply(text);
-            if (aiReply) {
-              await sock.sendMessage(jid, { text: aiReply });
-              console.log("🤖 AI REPLY:", aiReply);
+            const pausedUntil = aiHumanPause.get(jid) || 0;
+            if (pausedUntil > Date.now()) {
+              console.log("⏸️ AI SKIPPED — OWNER HUMAN MODE:", jid);
+            } else {
+              if (pausedUntil) aiHumanPause.delete(jid);
+              const aiReply = getReply(text);
+              if (aiReply) {
+                await sock.sendMessage(jid, { text: aiReply });
+                console.log("🤖 AI REPLY:", aiReply);
+              }
             }
           } catch (e) {
             console.log("⚠️ AI REPLY ERROR:", e.message);
           }
         }
 
-        if (!text.startsWith(PREFIX)) continue;
+if (!text.startsWith(PREFIX)) continue;
 
         const parts = text.trim().split(/\s+/);
         const command = parts[0].toLowerCase();
