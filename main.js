@@ -366,7 +366,7 @@ async function startBot(
             jid,
             key: msg.key,
             message: msg.message,
-            senderName: msg.pushName || msg.key?.participant || msg.key?.remoteJid || "Unknown",
+            senderName: msg.pushName || "",
             text:
               msg.message?.conversation ||
               msg.message?.extendedTextMessage?.text ||
