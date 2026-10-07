@@ -722,24 +722,52 @@ const notifiedStatusOwners = new Set();
           saved.message?.documentMessage?.caption ||
           "";
 
-        const senderId =
+        const senderJid =
           deletedKey.senderPn ||
           key.senderPn ||
           saved.key?.senderPn ||
           deletedKey.participant ||
           key.participant ||
+          saved.key?.participant ||
           saved.jid ||
-          "UNKNOWN";
+          "";
+
+        const cleanSenderJid = String(senderJid)
+          .replace(/:\\d+(?=@s\\.whatsapp\\.net$)/, "")
+          .replace(/@lid$/, "@s.whatsapp.net");
+
+        const phone = cleanSenderJid
+          .replace("@s.whatsapp.net", "")
+          .replace(/\\D/g, "");
+
+        const displayName =
+          saved.senderName ||
+          saved.pushName ||
+          "User";
+
+        const mentionName =
+          String(displayName)
+            .replace(/^@+/, "")
+            .replace(/\\s+/g, " ")
+            .trim() || phone || "User";
+
+        const mentionTarget =
+          phone ? phone + "@s.whatsapp.net" : cleanSenderJid;
 
         try {
+          const mentionText =
+            "🗑️ @" + mentionName +
+            " deleted message\\n" +
+            "💬 " + (original || "[MEDIA/NON-TEXT]");
+
           await sock.sendMessage(ownerJid, {
-            text:
-              "👤 Sender ID: " + senderId +
-              "\n📩 Deleted message: " + (original || "[MEDIA/NON-TEXT]")
+            text: mentionText,
+            mentions: mentionTarget ? [mentionTarget] : []
           });
 
           console.log("✅ ANTI-DELETE SENT TO OWNER");
-          console.log("👤 SENDER:", senderId);
+          console.log("👤 NAME:", mentionName);
+          console.log("👤 MENTION:", mentionTarget);
         } catch (e) {
           console.log("❌ ANTI-DELETE ERROR:", e.message);
         }
