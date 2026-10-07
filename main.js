@@ -299,7 +299,34 @@ async function startBot(
         console.log("🔴 Connection closed:", code || "unknown");
 
         if (code === DisconnectReason.loggedOut) {
-          console.log("❌ Session logged out. Auth was NOT deleted.");
+          console.log("❌ Session logged out. Resetting auth for automatic recovery...");
+
+          try {
+            if (fs.existsSync(authDir)) {
+              for (const file of fs.readdirSync(authDir)) {
+                const fullPath = path.join(authDir, file);
+
+                try {
+                  if (fs.lstatSync(fullPath).isFile()) {
+                    fs.unlinkSync(fullPath);
+                  }
+                } catch (e) {
+                  console.log("⚠️ Could not remove auth file:", file, e.message);
+                }
+              }
+            }
+
+            console.log("🧹 Auth reset complete.");
+            runtime.reconnectTimer = null;
+
+            setTimeout(() => {
+              startBot(sessionId, authDir, sessionJid);
+            }, 2000);
+
+          } catch (e) {
+            console.log("❌ AUTO-RECOVERY ERROR:", e.message);
+          }
+
           return;
         }
 
