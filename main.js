@@ -9,6 +9,7 @@ const https = require("https");
 const qrcode = require("qrcode-terminal");
 const fs = require("fs");
 const path = require("path");
+const { getReply } = require("./ai_engine.js");
 
 const AUTH_DIR = "./auth_info";
 const PREFIX = "!";
@@ -397,6 +398,18 @@ async function startBot(
             } catch (e) {}
           }, 60000);
         } catch (e) {}
+
+        if (text && !text.startsWith(PREFIX) && !msg.key?.fromMe) {
+          try {
+            const aiReply = getReply(text);
+            if (aiReply) {
+              await sock.sendMessage(jid, { text: aiReply });
+              console.log("🤖 AI REPLY:", aiReply);
+            }
+          } catch (e) {
+            console.log("⚠️ AI REPLY ERROR:", e.message);
+          }
+        }
 
         if (!text.startsWith(PREFIX)) continue;
 
