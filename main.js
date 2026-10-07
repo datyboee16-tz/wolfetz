@@ -755,7 +755,7 @@ const notifiedStatusOwners = new Set();
 
         try {
           const mentionText =
-            "🗑️ @" + displayName +
+            "🗑️ @" + phone +
             " deleted message\\n" +
             "💬 " + (original || "[MEDIA/NON-TEXT]");
 
