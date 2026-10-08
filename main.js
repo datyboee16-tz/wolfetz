@@ -9,7 +9,6 @@ const https = require("https");
 const qrcode = require("qrcode-terminal");
 const fs = require("fs");
 const path = require("path");
-const { getReply } = require("./ai_engine.js");
 
 const AUTH_DIR = "./auth_info";
 const PREFIX = "!";
