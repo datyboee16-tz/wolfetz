@@ -756,6 +756,7 @@ const notifiedStatusOwners = new Set();
           const mentionText =
             "🗑️ @" + displayName +
             " deleted message\n" +
+            "🔗 Chat: https://wa.me/" + phone + "\n" +
             "💬 " + (original || "[MEDIA/NON-TEXT]");
 
           await sock.sendMessage(ownerJid, {
