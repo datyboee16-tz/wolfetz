@@ -487,12 +487,11 @@ if (!text.startsWith(PREFIX)) continue;
 
         } else if (command === "!activeclients") {
           if (!isOwnerSession) {
-            reply = "🔐 OWNER ONLY\\n\\n👑 Owner pekee anaweza kuona active clients.";
+            reply = "🔐 OWNER ONLY\\n\\n👑 Only the owner can view active clients.";
           } else {
             const config = loadClientConfig();
             const active = Object.entries(config.clients || {}).filter(
-              ([jid, client]) =>
-                client.status === "online" &&
+              ([jid]) =>
                 sessionSockets.has(`client:${jid.replace("@s.whatsapp.net", "")}`)
             );
 
@@ -501,7 +500,7 @@ if (!text.startsWith(PREFIX)) continue;
                 active.map(([jid], i) =>
                   `${i + 1}. 📱 ${jid.replace("@s.whatsapp.net", "")}`
                 ).join("\\n")
-              : "🟢 ACTIVE CLIENTS\\n\\n📭 Hakuna client aliye active sasa.";
+              : "🟢 ACTIVE CLIENTS\\n\\n📭 No clients are active right now.";
           }
 
         } else if (command === "!removeclient") {
