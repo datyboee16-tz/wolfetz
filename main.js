@@ -140,7 +140,7 @@ async function startBot(
     sessionRuntime.set(sessionId, runtime);
   }
 
-  if (runtime.starting) return;
+  if (runtime.stopping || runtime.starting) return;
   runtime.starting = true;
 
   const messageStore = new Map();
@@ -189,6 +189,13 @@ async function startBot(
       syncFullHistory: false,
       generateHighQualityLinkPreview: false
     });
+
+    if (runtime.stopping) {
+      try {
+        sock.end(new Error("Client removed by owner"));
+      } catch {}
+      return;
+    }
 
     sessionSockets.set(sessionId, sock);
 
@@ -283,6 +290,13 @@ async function startBot(
       if (connection === "close") {
         runtime.starting = false;
 
+        if (runtime.stopping) {
+          if (sessionSockets.get(sessionId) === sock) {
+            sessionSockets.delete(sessionId);
+          }
+          return;
+        }
+
         if (sessionId !== "owner") {
           const config = loadClientConfig();
 
@@ -321,7 +335,9 @@ async function startBot(
             runtime.reconnectTimer = null;
 
             setTimeout(() => {
-              startBot(sessionId, authDir, sessionJid);
+              if (!runtime.stopping) {
+                startBot(sessionId, authDir, sessionJid);
+              }
             }, 2000);
 
           } catch (e) {
@@ -466,6 +482,61 @@ if (!text.startsWith(PREFIX)) continue;
                   `${i + 1}. ${id} — ${c.status === "online" ? "🟢 ONLINE" : c.status === "starting" ? "🟡 STARTING" : "🔴 OFFLINE"}`
                 ).join("\\n")
               : "👑 WOLFE CLIENTS\\n\\n📭 No clients yet.";
+          }
+
+        } else if (command === "!removeclient") {
+          if (!isOwnerSession) {
+            reply = "🔐 OWNER ONLY\n\n👑 Only WOLFE TZ owner can remove clients.";
+          } else {
+            const phone = normalizePhone(args);
+            const ownerPhone = OWNER_JID.replace("@s.whatsapp.net", "");
+
+            if (!phone || phone.length < 10) {
+              reply = "❌ Tumia: !removeclient 2557XXXXXXXX";
+            } else if (phone === ownerPhone) {
+              reply = "❌ Owner account haiwezi kuondolewa.";
+            } else {
+              const config = loadClientConfig();
+              const clientJid = `${phone}@s.whatsapp.net`;
+              const clientSessionId = `client:${phone}`;
+
+              if (!config.clients?.[clientJid]) {
+                reply = `⚠️ Client ${phone} hayupo kwenye list.`;
+              } else {
+                const runtime = sessionRuntime.get(clientSessionId);
+
+                if (runtime) {
+                  runtime.stopping = true;
+                  if (runtime.reconnectTimer) {
+                    clearTimeout(runtime.reconnectTimer);
+                    runtime.reconnectTimer = null;
+                  }
+                }
+
+                delete config.clients[clientJid];
+                saveClientConfig(config);
+
+                const clientSock = sessionSockets.get(clientSessionId);
+                if (clientSock) {
+                  try {
+                    clientSock.end(new Error("Client removed by owner"));
+                  } catch {
+                    try {
+                      clientSock.ws?.close();
+                    } catch {}
+                  }
+                }
+
+                sessionSockets.delete(clientSessionId);
+                sessionRuntime.delete(clientSessionId);
+
+                reply =
+                  `✅ CLIENT REMOVED\n\n📱 Number: ${phone}\n` +
+                  `🔴 Session stopped\n` +
+                  `🔒 Automatic reconnect blocked\n` +
+                  `ℹ️ Authentication files zimeachwa bila kufutwa.`;
+              }
+            }
           }
 
         } else if (command === "!addclient") {
