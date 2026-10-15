@@ -612,8 +612,8 @@ if (!text.startsWith(PREFIX)) continue;
             }
           }
 
-        } else if (sessionId === "owner" && !isClientApproved(jid)) {
-          reply = "🔐 WOLFE TZ\n\n⏳ Account haija-approveiwa na Admin.\n👑 Subiri owner approval.";
+        } else if (sessionId === "owner" && !isOwnerSession && !isClientApproved(jid)) {
+          reply = "🔐 WOLFE TZ\n\n⏳ Your account has not been approved yet.\n👑 Please wait for owner approval.";
         } else if (command === "!ping") {
           reply =
             "╭━━〔 💜 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 〕━━╮\n" +
