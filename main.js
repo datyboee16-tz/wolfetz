@@ -144,7 +144,7 @@ async function startBot(
   runtime.starting = true;
 
   const messageStore = new Map();
-  let pairingRequested = false;
+  runtime.pairingRequested ??= false;
 
   try {
     if (
@@ -228,9 +228,9 @@ async function startBot(
         sessionId !== "owner" &&
         !state.creds.registered &&
         qr &&
-        !pairingRequested
+        !runtime.pairingRequested
       ) {
-        pairingRequested = true;
+        runtime.pairingRequested = true;
 
         setTimeout(async () => {
           try {
@@ -251,7 +251,7 @@ async function startBot(
               });
             }
           } catch (err) {
-            pairingRequested = false;
+            runtime.pairingRequested = false;
             console.error(
               `❌ CLIENT PAIRING ERROR [${sessionJid}]:`,
               err?.message || err
