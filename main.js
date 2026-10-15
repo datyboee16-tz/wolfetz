@@ -491,7 +491,8 @@ if (!text.startsWith(PREFIX)) continue;
           } else {
             const config = loadClientConfig();
             const active = Object.entries(config.clients || {}).filter(
-              ([jid]) =>
+              ([jid, client]) =>
+                client.status === "online" ||
                 sessionSockets.has(`client:${jid.replace("@s.whatsapp.net", "")}`)
             );
 
