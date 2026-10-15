@@ -105,6 +105,7 @@ const OWNER_MENU = `
 ┃  ◈ 𝐂𝐋𝐈𝐄𝐍𝐓 𝐌𝐀𝐍𝐀𝐆𝐄𝐌𝐄𝐍𝐓
 ┃
 ┃  👥 !clients
+┃  🟢 !activeclients
 ┃  👑 OWNER ACCESS ONLY
 ┃  👤 CLIENT LIMIT • 5
 ┃
@@ -482,6 +483,25 @@ if (!text.startsWith(PREFIX)) continue;
                   `${i + 1}. ${id} — ${c.status === "online" ? "🟢 ONLINE" : c.status === "starting" ? "🟡 STARTING" : "🔴 OFFLINE"}`
                 ).join("\\n")
               : "👑 WOLFE CLIENTS\\n\\n📭 No clients yet.";
+          }
+
+        } else if (command === "!activeclients") {
+          if (!isOwnerSession) {
+            reply = "🔐 OWNER ONLY\\n\\n👑 Owner pekee anaweza kuona active clients.";
+          } else {
+            const config = loadClientConfig();
+            const active = Object.entries(config.clients || {}).filter(
+              ([jid, client]) =>
+                client.status === "online" &&
+                sessionSockets.has(`client:${jid.replace("@s.whatsapp.net", "")}`)
+            );
+
+            reply = active.length
+              ? "🟢 ACTIVE CLIENTS (" + active.length + ")\\n\\n" +
+                active.map(([jid], i) =>
+                  `${i + 1}. 📱 ${jid.replace("@s.whatsapp.net", "")}`
+                ).join("\\n")
+              : "🟢 ACTIVE CLIENTS\\n\\n📭 Hakuna client aliye active sasa.";
           }
 
         } else if (command === "!removeclient") {
