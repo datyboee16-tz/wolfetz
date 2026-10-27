@@ -314,8 +314,15 @@ async function startBot(
 
         console.log("🔴 Connection closed:", code || "unknown");
 
+        if (code === DisconnectReason.loggedOut && sessionId === "owner") {
+          console.log("❌ OWNER SESSION LOGGED OUT (401).");
+          console.log("🛡️ Preserving owner auth files; manual session recovery may be required.");
+          runtime.reconnectTimer = null;
+          return;
+        }
+
         if (code === DisconnectReason.loggedOut) {
-          console.log("❌ Session logged out. Resetting auth for automatic recovery...");
+          console.log("❌ Client session logged out. Resetting client auth for recovery...");
 
           try {
             if (fs.existsSync(authDir)) {
