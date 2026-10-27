@@ -443,12 +443,29 @@ async function startBot(
             "documentMessage",
             "stickerMessage"
           ];
-          const mediaType = mediaTypes.find(type => msg.message?.[type]);
+
+          let mediaContent = msg.message;
+          let mediaType = null;
+
+          while (mediaContent && typeof mediaContent === "object") {
+            mediaType = mediaTypes.find(type => mediaContent[type]) || null;
+            if (mediaType) break;
+
+            const wrapped =
+              mediaContent.ephemeralMessage?.message ||
+              mediaContent.viewOnceMessage?.message ||
+              mediaContent.viewOnceMessageV2?.message ||
+              mediaContent.viewOnceMessageV2Extension?.message ||
+              mediaContent.documentWithCaptionMessage?.message;
+
+            if (!wrapped) break;
+            mediaContent = wrapped;
+          }
 
           if (mediaType) {
             try {
               const buffer = await downloadMediaMessage(
-                msg,
+                { ...msg, message: mediaContent },
                 "buffer",
                 {},
                 {
@@ -459,15 +476,24 @@ async function startBot(
 
               if (
                 Buffer.isBuffer(buffer) &&
-                buffer.length <= 8 * 1024 * 1024 &&
-                mediaCacheBytes + buffer.length <= 20 * 1024 * 1024
+                buffer.length <= 32 * 1024 * 1024 &&
+                mediaCacheBytes + buffer.length <= 64 * 1024 * 1024
               ) {
                 savedMessage.mediaBuffer = buffer;
                 savedMessage.mediaType = mediaType;
+                savedMessage.mediaMessage = mediaContent[mediaType];
                 mediaCacheBytes += buffer.length;
+              } else {
+                console.log(
+                  "⚠️ MEDIA CACHE SKIPPED:",
+                  mediaType,
+                  Buffer.isBuffer(buffer) ? buffer.length : "no buffer",
+                  "cached bytes:",
+                  mediaCacheBytes
+                );
               }
             } catch (err) {
-              console.log("⚠️ MEDIA CACHE FAILED:", err.message);
+              console.log("⚠️ MEDIA CACHE FAILED:", mediaType, err.message);
             }
           }
 
@@ -1037,14 +1063,14 @@ const notifiedStatusOwners = new Set();
             await sock.sendMessage(recipientJid, mentionOptions);
             await sock.sendMessage(recipientJid, {
               audio: mediaBuffer,
-              mimetype: saved.message?.audioMessage?.mimetype || "audio/ogg; codecs=opus",
-              ptt: Boolean(saved.message?.audioMessage?.ptt)
+              mimetype: saved.mediaMessage?.mimetype || "audio/ogg; codecs=opus",
+              ptt: Boolean(saved.mediaMessage?.ptt)
             });
           } else if (mediaType === "documentMessage") {
             await sock.sendMessage(recipientJid, {
               document: mediaBuffer,
-              mimetype: saved.message?.documentMessage?.mimetype || "application/octet-stream",
-              fileName: saved.message?.documentMessage?.fileName || "restored-file",
+              mimetype: saved.mediaMessage?.mimetype || "application/octet-stream",
+              fileName: saved.mediaMessage?.fileName || "restored-file",
               caption: mentionText
             });
           } else if (mediaType === "stickerMessage") {
