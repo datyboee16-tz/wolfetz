@@ -574,24 +574,6 @@ async function startBot(
           }
         }
 
-        if (text && !text.startsWith(PREFIX) && !msg.key?.fromMe) {
-          try {
-            const pausedUntil = aiHumanPause.get(jid) || 0;
-            if (pausedUntil > Date.now()) {
-              console.log("⏸️ AI SKIPPED — OWNER HUMAN MODE:", jid);
-            } else {
-              if (pausedUntil) aiHumanPause.delete(jid);
-              const aiReply = getReply(text);
-              if (aiReply) {
-                await sock.sendMessage(jid, { text: aiReply });
-                console.log("🤖 AI REPLY:", aiReply);
-              }
-            }
-          } catch (e) {
-            console.log("⚠️ AI REPLY ERROR:", e.message);
-          }
-        }
-
 if (!text.startsWith(PREFIX)) continue;
 
         const parts = text.trim().split(/\s+/);
