@@ -339,8 +339,33 @@ async function startBot(
 
         if (code === DisconnectReason.loggedOut && sessionId === "owner") {
           console.log("❌ OWNER SESSION LOGGED OUT (401).");
-          console.log("🛡️ Preserving owner auth files; manual session recovery may be required.");
-          runtime.reconnectTimer = null;
+          console.log("🧹 Clearing rejected owner auth files and restarting pairing...");
+
+          try {
+            if (fs.existsSync(authDir)) {
+              for (const file of fs.readdirSync(authDir)) {
+                const fullPath = path.join(authDir, file);
+                try {
+                  if (fs.lstatSync(fullPath).isFile()) {
+                    fs.unlinkSync(fullPath);
+                  }
+                } catch (e) {
+                  console.log("⚠️ Could not remove owner auth file:", file, e.message);
+                }
+              }
+            }
+          } catch (e) {
+            console.error("❌ Owner auth recovery failed:", e.message);
+            runtime.reconnectTimer = null;
+            return;
+          }
+
+          runtime.pairingRequested = false;
+          runtime.qrPrinted = false;
+          runtime.reconnectTimer = setTimeout(() => {
+            runtime.reconnectTimer = null;
+            startBot(sessionId, authDir, sessionJid);
+          }, 2000);
           return;
         }
 
