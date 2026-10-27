@@ -1033,8 +1033,56 @@ const notifiedStatusOwners = new Set();
             continue;
           }
 
-          const mediaBuffer = saved.mediaBuffer;
-          const mediaType = saved.mediaType;
+          let mediaBuffer = saved.mediaBuffer;
+          let mediaType = saved.mediaType;
+          let mediaContent = saved.message;
+
+          while (mediaContent && typeof mediaContent === "object") {
+            mediaType = [
+              "imageMessage",
+              "videoMessage",
+              "audioMessage",
+              "documentMessage",
+              "stickerMessage"
+            ].find(type => mediaContent[type]) || null;
+
+            if (mediaType) {
+              saved.mediaMessage = mediaContent[mediaType];
+              break;
+            }
+
+            mediaContent =
+              mediaContent.ephemeralMessage?.message ||
+              mediaContent.viewOnceMessage?.message ||
+              mediaContent.viewOnceMessageV2?.message ||
+              mediaContent.viewOnceMessageV2Extension?.message ||
+              mediaContent.documentWithCaptionMessage?.message;
+          }
+
+          if (!Buffer.isBuffer(mediaBuffer) && mediaType) {
+            try {
+              console.log("🔄 ANTI-DELETE: retrying media download:", mediaType);
+
+              const recovered = await downloadMediaMessage(
+                { key: saved.key, message: saved.message },
+                "buffer",
+                {},
+                {
+                  logger: P({ level: "silent" }),
+                  reuploadRequest: sock.updateMediaMessage
+                }
+              );
+
+              if (Buffer.isBuffer(recovered)) {
+                mediaBuffer = recovered;
+                saved.mediaBuffer = recovered;
+                saved.mediaType = mediaType;
+                console.log("✅ ANTI-DELETE: media recovered:", mediaType, recovered.length);
+              }
+            } catch (err) {
+              console.log("❌ ANTI-DELETE MEDIA RETRY FAILED:", err.message);
+            }
+          }
           const mentionText =
             "🗑️ @" + phone +
             " deleted message\n" +
