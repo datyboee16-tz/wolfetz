@@ -203,6 +203,7 @@ async function startBot(
     sock.ev.on("creds.update", saveCreds);
 
     if (
+      sessionId === "owner" &&
       process.env.PAIRING_CODE === "true" &&
       !state.creds.registered
     ) {
@@ -259,7 +260,6 @@ async function startBot(
               });
             }
           } catch (err) {
-            runtime.pairingRequested = false;
             console.error(
               `❌ CLIENT PAIRING ERROR [${sessionJid}]:`,
               err?.message || err
