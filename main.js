@@ -891,7 +891,7 @@ const notifiedStatusOwners = new Set();
           continue;
         }
 
-        const ownerJid = "255658178812@s.whatsapp.net";
+        const ownerJid = OWNER_JID;
 
         const original =
           saved.message?.conversation ||
