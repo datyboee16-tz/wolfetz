@@ -228,6 +228,51 @@ async function startBot(
       }
     }
 
+
+    // CLIENT PAIRING FIX: request code independently of connection.update.
+    if (sessionId !== "owner" && !state.creds.registered && !runtime.pairingRequested) {
+      runtime.pairingRequested = true;
+      const phone = sessionJid.replace("@s.whatsapp.net", "");
+
+      setTimeout(async () => {
+        for (let attempt = 1; attempt <= 4; attempt++) {
+          try {
+            if (state.creds.registered) return;
+
+            console.log(`📱 CLIENT PAIRING REQUEST [${phone}], attempt ${attempt}`);
+            const code = await sock.requestPairingCode(phone);
+            console.log(`📱 CLIENT PAIRING CODE [${phone}]: ${code}`);
+
+            let ownerSock = sessionSockets.get("owner");
+            for (let wait = 0; !ownerSock && wait < 10; wait++) {
+              await new Promise(resolve => setTimeout(resolve, 1000));
+              ownerSock = sessionSockets.get("owner");
+            }
+
+            if (!ownerSock) {
+              console.error("❌ PAIRING CODE GENERATED BUT OWNER SOCKET UNAVAILABLE");
+              return;
+            }
+
+            await ownerSock.sendMessage(OWNER_JID, {
+              text: `🐺 WOLFE TZ CLIENT SESSION\n\n📱 Number: ${phone}\n🔐 Pairing Code: ${code}\n\n👑 WhatsApp → Linked devices → Link with phone number`
+            });
+
+            console.log(`✅ CLIENT PAIRING CODE SENT TO OWNER: ${phone}`);
+            return;
+          } catch (err) {
+            console.error(`❌ CLIENT PAIRING ATTEMPT ${attempt} [${phone}]:`, err?.message || err);
+            if (attempt < 4) {
+              await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+          }
+        }
+
+        runtime.pairingRequested = false;
+        console.error(`❌ CLIENT PAIRING FAILED AFTER 4 ATTEMPTS: ${phone}`);
+      }, 5000);
+    }
+
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
         // Owner uses pairing code when explicitly enabled.
@@ -236,42 +281,6 @@ async function startBot(
           console.log("📱 Scan QR:");
           qrcode.generate(qr, { small: true });
         }
-      }
-
-      // CLIENT SESSION PAIRING: request once when the client socket is ready
-      if (
-        sessionId !== "owner" &&
-        !state.creds.registered &&
-        !runtime.pairingRequested &&
-        (connection === "connecting" || connection === "open")
-      ) {
-        runtime.pairingRequested = true;
-        setTimeout(async () => {
-          try {
-            if (state.creds.registered) return;
-            const phone = sessionJid.replace("@s.whatsapp.net", "");
-            const code = await sock.requestPairingCode(phone);
-            console.log(`📱 CLIENT PAIRING [${phone}]: ${code}`);
-
-            const ownerSock = sessionSockets.get("owner");
-            if (!ownerSock) {
-              console.error("❌ CLIENT PAIRING: owner socket unavailable; code is in Railway logs");
-              return;
-            }
-
-            await ownerSock.sendMessage(OWNER_JID, {
-              text:
-                `🐺 WOLFE TZ CLIENT SESSION\\n\\n` +
-                `📱 Number: ${phone}\\n` +
-                `🔐 Pairing Code: ${code}\\n\\n` +
-                `👑 Enter this code on the client's WhatsApp: Linked devices → Link with phone number.`
-            });
-            console.log(`✅ CLIENT PAIRING CODE SENT TO OWNER: ${phone}`);
-          } catch (err) {
-            runtime.pairingRequested = false;
-            console.error(`❌ CLIENT PAIRING ERROR [${sessionJid}]:`, err?.message || err);
-          }
-        }, 3000);
       }
 
       if (connection === "open") {
