@@ -238,48 +238,40 @@ async function startBot(
         }
       }
 
-      // CLIENT SESSION PAIRING
+      // CLIENT SESSION PAIRING: request once when the client socket is ready
       if (
         sessionId !== "owner" &&
         !state.creds.registered &&
-        qr &&
-        !runtime.pairingRequested
+        !runtime.pairingRequested &&
+        (connection === "connecting" || connection === "open")
       ) {
         runtime.pairingRequested = true;
-
         setTimeout(async () => {
           try {
+            if (state.creds.registered) return;
             const phone = sessionJid.replace("@s.whatsapp.net", "");
             const code = await sock.requestPairingCode(phone);
-
             console.log(`📱 CLIENT PAIRING [${phone}]: ${code}`);
 
             const ownerSock = sessionSockets.get("owner");
-
             if (!ownerSock) {
-              console.error("❌ CLIENT PAIRING: owner socket is unavailable");
+              console.error("❌ CLIENT PAIRING: owner socket unavailable; code is in Railway logs");
               return;
             }
 
-            try {
-              await ownerSock.sendMessage(OWNER_JID, {
-                text:
-                  `🐺 WOLFE TZ CLIENT SESSION\n\n` +
-                  `📱 Number: ${phone}\n` +
-                  `🔐 Pairing Code: ${code}\n\n` +
-                  `👑 Owner approval required.`
-              });
-              console.log(`✅ CLIENT PAIRING CODE SENT TO OWNER: ${phone}`);
-            } catch (sendErr) {
-              console.error("❌ PAIRING CODE SEND ERROR:", sendErr?.message || sendErr);
-            }
+            await ownerSock.sendMessage(OWNER_JID, {
+              text:
+                `🐺 WOLFE TZ CLIENT SESSION\\n\\n` +
+                `📱 Number: ${phone}\\n` +
+                `🔐 Pairing Code: ${code}\\n\\n` +
+                `👑 Enter this code on the client's WhatsApp: Linked devices → Link with phone number.`
+            });
+            console.log(`✅ CLIENT PAIRING CODE SENT TO OWNER: ${phone}`);
           } catch (err) {
-            console.error(
-              `❌ CLIENT PAIRING ERROR [${sessionJid}]:`,
-              err?.message || err
-            );
+            runtime.pairingRequested = false;
+            console.error(`❌ CLIENT PAIRING ERROR [${sessionJid}]:`, err?.message || err);
           }
-        }, 2500);
+        }, 3000);
       }
 
       if (connection === "open") {
