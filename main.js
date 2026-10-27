@@ -256,7 +256,12 @@ async function startBot(
 
             const ownerSock = sessionSockets.get("owner");
 
-            if (ownerSock) {
+            if (!ownerSock) {
+              console.error("❌ CLIENT PAIRING: owner socket is unavailable");
+              return;
+            }
+
+            try {
               await ownerSock.sendMessage(OWNER_JID, {
                 text:
                   `🐺 WOLFE TZ CLIENT SESSION\n\n` +
@@ -264,6 +269,9 @@ async function startBot(
                   `🔐 Pairing Code: ${code}\n\n` +
                   `👑 Owner approval required.`
               });
+              console.log(`✅ CLIENT PAIRING CODE SENT TO OWNER: ${phone}`);
+            } catch (sendErr) {
+              console.error("❌ PAIRING CODE SEND ERROR:", sendErr?.message || sendErr);
             }
           } catch (err) {
             console.error(
