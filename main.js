@@ -1,6 +1,7 @@
 const {
   default: makeWASocket,
   useMultiFileAuthState,
+  downloadMediaMessage,
   DisconnectReason
 } = require("@whiskeysockets/baileys");
 
@@ -145,6 +146,7 @@ async function startBot(
   runtime.starting = true;
 
   const messageStore = new Map();
+    let mediaCacheBytes = 0;
   runtime.pairingRequested ??= false;
 
   try {
@@ -180,7 +182,9 @@ async function startBot(
     const sock = makeWASocket({
       auth: state,
       getMessage: async (key) => {
-        const saved = messageStore.get(key.id);
+        const saved = messageStore.get(
+          `${key.remoteJid || ""}:${key.id}`
+        );
         return saved?.message || undefined;
       },
       agent,
@@ -402,9 +406,9 @@ async function startBot(
         if (sessionId === "owner") console.log("OWNER MESSAGE JID:", msg.key?.remoteJid, "ALT:", msg.key?.remoteJidAlt);
         if (!jid) continue;
 
-        // 🛡️ SAVE MESSAGE FOR ANTI-DELETE
-        if (!msg.key?.fromMe && msg.key?.id) {
-          messageStore.set(msg.key.id, {
+        // 🛡️ SAVE MESSAGE FOR SESSION-ISOLATED ANTI-DELETE
+        if (msg.key?.id) {
+          const savedMessage = {
             jid,
             key: msg.key,
             message: msg.message,
@@ -418,12 +422,66 @@ async function startBot(
               msg.message?.imageMessage?.caption ||
               msg.message?.videoMessage?.caption ||
               msg.message?.documentMessage?.caption ||
-              msg.message?.audioMessage?.caption ||
-              ""
-          });
+              "",
+            mediaBuffer: null
+          };
 
-          if (messageStore.size > 500) {
+          const cacheKey = `${jid}:${msg.key.id}`;
+          const previous = messageStore.get(cacheKey);
+
+          if (previous?.mediaBuffer) {
+            mediaCacheBytes -= previous.mediaBuffer.length;
+          }
+
+          messageStore.set(cacheKey, savedMessage);
+
+          // Download supported media with per-session memory limits.
+          const mediaTypes = [
+            "imageMessage",
+            "videoMessage",
+            "audioMessage",
+            "documentMessage",
+            "stickerMessage"
+          ];
+          const mediaType = mediaTypes.find(type => msg.message?.[type]);
+
+          if (mediaType) {
+            try {
+              const buffer = await downloadMediaMessage(
+                msg,
+                "buffer",
+                {},
+                {
+                  logger: P({ level: "silent" }),
+                  reuploadRequest: sock.updateMediaMessage
+                }
+              );
+
+              if (
+                Buffer.isBuffer(buffer) &&
+                buffer.length <= 8 * 1024 * 1024 &&
+                mediaCacheBytes + buffer.length <= 20 * 1024 * 1024
+              ) {
+                savedMessage.mediaBuffer = buffer;
+                savedMessage.mediaType = mediaType;
+                mediaCacheBytes += buffer.length;
+              }
+            } catch (err) {
+              console.log("⚠️ MEDIA CACHE FAILED:", err.message);
+            }
+          }
+
+          while (messageStore.size > 500) {
             const firstKey = messageStore.keys().next().value;
+            const removed = messageStore.get(firstKey);
+
+            if (removed?.mediaBuffer) {
+              mediaCacheBytes = Math.max(
+                0,
+                mediaCacheBytes - removed.mediaBuffer.length
+              );
+            }
+
             messageStore.delete(firstKey);
           }
         }
@@ -891,16 +949,21 @@ const notifiedStatusOwners = new Set();
         console.log("🛡️ DELETE DETECTED:", deletedKey.id);
 
         // Try original key first, then delete-event key
+        const deletedChatJid = deletedKey.remoteJid || key.remoteJid || "";
         const saved =
-          messageStore.get(key.id) ||
-          messageStore.get(deletedKey.id);
+          messageStore.get(`${deletedChatJid}:${deletedKey.id}`) ||
+          messageStore.get(`${deletedChatJid}:${key.id}`);
 
         if (!saved) {
           console.log("⚠️ Original message not found:", deletedKey.id);
           continue;
         }
 
-        const ownerJid = OWNER_JID;
+        const recipientJid = String(
+          sessionId === "owner"
+            ? OWNER_JID
+            : (sessionJid || sock.user?.id || "")
+        ).replace(/:\d+(?=@s\.whatsapp\.net$)/, "");
 
         const original =
           saved.message?.conversation ||
@@ -939,25 +1002,75 @@ const notifiedStatusOwners = new Set();
           phone ? phone + "@s.whatsapp.net" : cleanJid;
 
         try {
+          if (!recipientJid) {
+            console.log("⚠️ ANTI-DELETE: recipient JID missing");
+            continue;
+          }
+
+          const mediaBuffer = saved.mediaBuffer;
+          const mediaType = saved.mediaType;
           const mentionText =
             "🗑️ @" + phone +
             " deleted message\n" +
-            "💬 " + (original || "[MEDIA/NON-TEXT]");
+            "💬 " + (original || (mediaType ? "[Deleted media]" : "[MEDIA NOT CACHED]"));
 
-          await sock.sendMessage(ownerJid, {
+          const mentionOptions = {
             text: mentionText,
             mentions: mentionJid ? [mentionJid] : []
-          });
+          };
 
-          console.log("✅ ANTI-DELETE MENTION SENT");
+          if (!Buffer.isBuffer(mediaBuffer) || !mediaType) {
+            await sock.sendMessage(recipientJid, mentionOptions);
+          } else if (mediaType === "imageMessage") {
+            await sock.sendMessage(recipientJid, {
+              image: mediaBuffer,
+              caption: mentionText,
+              mentions: mentionJid ? [mentionJid] : []
+            });
+          } else if (mediaType === "videoMessage") {
+            await sock.sendMessage(recipientJid, {
+              video: mediaBuffer,
+              caption: mentionText,
+              mentions: mentionJid ? [mentionJid] : []
+            });
+          } else if (mediaType === "audioMessage") {
+            await sock.sendMessage(recipientJid, mentionOptions);
+            await sock.sendMessage(recipientJid, {
+              audio: mediaBuffer,
+              mimetype: saved.message?.audioMessage?.mimetype || "audio/ogg; codecs=opus",
+              ptt: Boolean(saved.message?.audioMessage?.ptt)
+            });
+          } else if (mediaType === "documentMessage") {
+            await sock.sendMessage(recipientJid, {
+              document: mediaBuffer,
+              mimetype: saved.message?.documentMessage?.mimetype || "application/octet-stream",
+              fileName: saved.message?.documentMessage?.fileName || "restored-file",
+              caption: mentionText
+            });
+          } else if (mediaType === "stickerMessage") {
+            await sock.sendMessage(recipientJid, mentionOptions);
+            await sock.sendMessage(recipientJid, { sticker: mediaBuffer });
+          } else {
+            await sock.sendMessage(recipientJid, mentionOptions);
+          }
+
+          console.log("✅ ANTI-DELETE NOTICE SENT");
           console.log("👤 NAME:", displayName);
-          console.log("📌 MENTION JID:", mentionJid);
+          console.log("📌 SESSION:", sessionId);
         } catch (e) {
           console.log("❌ ANTI-DELETE ERROR:", e.message);
         }
 
-        messageStore.delete(key.id);
-        messageStore.delete(deletedKey.id);
+        const savedCacheKey = `${saved.jid}:${saved.key.id}`;
+
+        if (saved.mediaBuffer) {
+          mediaCacheBytes = Math.max(
+            0,
+            mediaCacheBytes - saved.mediaBuffer.length
+          );
+        }
+
+        messageStore.delete(savedCacheKey);
       }
     });
 
