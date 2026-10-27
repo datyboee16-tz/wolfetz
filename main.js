@@ -40,7 +40,7 @@ function saveClientConfig(config) {
 }
 
 function normalizePhone(input) {
-  let phone = (input || "").replace(/\\D/g, "");
+  let phone = (input || "").replace(/\D/g, "");
 
   if (phone.startsWith("0")) {
     phone = "255" + phone.slice(1);
@@ -205,8 +205,10 @@ async function startBot(
     if (
       sessionId === "owner" &&
       process.env.PAIRING_CODE === "true" &&
-      !state.creds.registered
+      !state.creds.registered &&
+      !runtime.pairingRequested
     ) {
+      runtime.pairingRequested = true;
       const phone = process.env.PAIRING_PHONE;
 
       if (!phone) {
@@ -228,8 +230,12 @@ async function startBot(
 
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
-        console.log("📱 Scan QR:");
-        qrcode.generate(qr, { small: true });
+        // Owner uses pairing code when explicitly enabled.
+        // Client QR handling remains unchanged.
+        if (sessionId !== "owner" || process.env.PAIRING_CODE !== "true") {
+          console.log("📱 Scan QR:");
+          qrcode.generate(qr, { small: true });
+        }
       }
 
       // CLIENT SESSION PAIRING
@@ -290,6 +296,10 @@ async function startBot(
 
       if (connection === "close") {
         runtime.starting = false;
+
+        if (sessionSockets.get(sessionId) === sock) {
+          sessionSockets.delete(sessionId);
+        }
 
         if (runtime.stopping) {
           if (sessionSockets.get(sessionId) === sock) {
@@ -583,7 +593,33 @@ if (!text.startsWith(PREFIX)) continue;
               const clientJid = `${phone}@s.whatsapp.net`;
 
               if (clients[clientJid]) {
-                reply = `⚠️ Client ${phone} tayari ipo.`;
+                const clientSessionId = `client:${phone}`;
+                const clientDir = path.join(AUTH_DIR, "clients", phone);
+                const runtime = sessionRuntime.get(clientSessionId);
+
+                if (
+                  !sessionSockets.has(clientSessionId) &&
+                  !runtime?.starting &&
+                  !runtime?.stopping
+                ) {
+                  if (runtime?.reconnectTimer) {
+                    clearTimeout(runtime.reconnectTimer);
+                    runtime.reconnectTimer = null;
+                  }
+
+                  clients[clientJid].approved = true;
+                  clients[clientJid].status = "starting";
+                  saveClientConfig(config);
+                  void startBot(clientSessionId, clientDir, clientJid);
+
+                  reply =
+                    `⚠️ Client ${phone} tayari yupo kwenye list.\\n` +
+                    `🔄 Session haikuwa active; nimeanzisha connection upya.`;
+                } else {
+                  reply =
+                    `⚠️ Client ${phone} tayari yupo.\\n` +
+                    `📡 Session inaendelea kuanzishwa au tayari imeunganishwa.`;
+                }
               } else if (Object.keys(clients).length >= CLIENT_LIMIT) {
                 reply = `❌ Client limit imefika: ${CLIENT_LIMIT}.`;
               } else {
@@ -890,3 +926,24 @@ const notifiedStatusOwners = new Set();
 }
 
 startBot("owner", AUTH_DIR, OWNER_JID);
+
+setTimeout(() => {
+  const config = loadClientConfig();
+
+  for (const [jid, client] of Object.entries(config.clients || {})) {
+    if (client?.approved !== true || !jid.endsWith("@s.whatsapp.net")) {
+      continue;
+    }
+
+    const phone = jid.replace(/@s\.whatsapp\.net$/, "");
+    if (!/^\d{10,15}$/.test(phone)) continue;
+
+    const sessionId = `client:${phone}`;
+    if (sessionRuntime.has(sessionId) || sessionSockets.has(sessionId)) {
+      continue;
+    }
+
+    console.log(`🔄 Starting saved client session: ${phone}`);
+    void startBot(sessionId, path.join(AUTH_DIR, "clients", phone), jid);
+  }
+}, 3000);
