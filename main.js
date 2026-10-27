@@ -697,8 +697,14 @@ if (!text.startsWith(PREFIX)) continue;
 
         if (reply) {
           try {
-            await sock.sendMessage(jid, { text: reply });
-            console.log("✅ REPLY SENT:", command);
+            const replyJid =
+              sessionId === "owner" &&
+              jid?.endsWith("@lid") &&
+              msg.key?.remoteJidAlt === OWNER_JID
+                ? OWNER_JID
+                : jid;
+            await sock.sendMessage(replyJid, { text: reply });
+            console.log("✅ REPLY SENT:", command, "TO:", replyJid);
           } catch (e) {
             console.log("❌ SEND ERROR:", e.message);
           }
