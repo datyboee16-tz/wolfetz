@@ -616,9 +616,25 @@ if (!text.startsWith(PREFIX)) continue;
                     `⚠️ Client ${phone} tayari yupo kwenye list.\\n` +
                     `🔄 Session haikuwa active; nimeanzisha connection upya.`;
                 } else {
-                  reply =
-                    `⚠️ Client ${phone} tayari yupo.\\n` +
-                    `📡 Session inaendelea kuanzishwa au tayari imeunganishwa.`;
+                  const activeSocket = sessionSockets.get(clientSessionId);
+                  if (activeSocket && !runtime?.starting && !runtime?.stopping) {
+                    try { activeSocket.end(new Error("Owner requested pairing retry")); } catch {}
+                    sessionSockets.delete(clientSessionId);
+                    if (runtime) {
+                      runtime.pairingRequested = false;
+                      runtime.starting = false;
+                    }
+                    clients[clientJid].status = "starting";
+                    saveClientConfig(config);
+                    setTimeout(() => void startBot(clientSessionId, clientDir, clientJid), 1500);
+                    reply =
+                      `🔄 Client ${phone} pairing inaanza tena.\\n` +
+                      `📱 Angalia ujumbe wa pairing code kutoka WOLFE TZ.`;
+                  } else {
+                    reply =
+                      `⚠️ Client ${phone} tayari anaanzishwa.\\n` +
+                      `📡 Subiri connection ikamilike kisha jaribu tena.`;
+                  }
                 }
               } else if (Object.keys(clients).length >= CLIENT_LIMIT) {
                 reply = `❌ Client limit imefika: ${CLIENT_LIMIT}.`;
