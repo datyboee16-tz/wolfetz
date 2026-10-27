@@ -618,18 +618,39 @@ if (!text.startsWith(PREFIX)) continue;
                 } else {
                   const activeSocket = sessionSockets.get(clientSessionId);
                   if (activeSocket && !runtime?.starting && !runtime?.stopping) {
-                    try { activeSocket.end(new Error("Owner requested pairing retry")); } catch {}
+                    try { activeSocket.end(new Error("Owner requested fresh pairing")); } catch {}
                     sessionSockets.delete(clientSessionId);
+                    if (runtime?.reconnectTimer) {
+                      clearTimeout(runtime.reconnectTimer);
+                      runtime.reconnectTimer = null;
+                    }
                     if (runtime) {
+                      runtime.stopping = true;
                       runtime.pairingRequested = false;
                       runtime.starting = false;
                     }
                     clients[clientJid].status = "starting";
                     saveClientConfig(config);
-                    setTimeout(() => void startBot(clientSessionId, clientDir, clientJid), 1500);
+                    setTimeout(() => {
+                      try {
+                        if (fs.existsSync(clientDir)) {
+                          fs.renameSync(clientDir, `${clientDir}.backup-${Date.now()}`);
+                        }
+                        if (runtime) {
+                          runtime.stopping = false;
+                          runtime.starting = false;
+                          runtime.pairingRequested = false;
+                        }
+                        void startBot(clientSessionId, clientDir, clientJid);
+                      } catch (err) {
+                        console.error("CLIENT PAIRING RESET ERROR:", err?.message || err);
+                        if (runtime) runtime.stopping = false;
+                      }
+                    }, 2000);
                     reply =
-                      `🔄 Client ${phone} pairing inaanza tena.\\n` +
-                      `📱 Angalia ujumbe wa pairing code kutoka WOLFE TZ.`;
+                      `🔄 Client ${phone}: pairing inaanza upya.\\n` +
+                      `💾 Credentials za zamani zimehifadhiwa kama backup.\\n` +
+                      `📱 Pairing code itategemea mafanikio ya connection.`;
                   } else {
                     reply =
                       `⚠️ Client ${phone} tayari anaanzishwa.\\n` +
