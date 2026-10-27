@@ -549,16 +549,30 @@ async function startBot(
           msg.message.videoMessage?.caption ||
           "";
 
-        // ⌨️ START TYPING IMMEDIATELY FOR ANY INCOMING TEXT
-        try {
-          await sock.sendPresenceUpdate("composing", jid);
+        // ⌨️ Typing only for incoming text; stop after 60 seconds.
+        if (text && !msg.key?.fromMe && jid !== "status@broadcast") {
+          try {
+            await sock.sendPresenceUpdate("composing", jid);
 
-          setTimeout(async () => {
-            try {
-              await sock.sendPresenceUpdate("paused", jid);
-            } catch (e) {}
-          }, 60000);
-        } catch (e) {}
+            if (!globalThis.wolfeTypingTimers) {
+              globalThis.wolfeTypingTimers = new Map();
+            }
+
+            const typingKey = `${sessionId}:${jid}`;
+            clearTimeout(globalThis.wolfeTypingTimers.get(typingKey));
+
+            const typingTimer = setTimeout(async () => {
+              try {
+                await sock.sendPresenceUpdate("paused", jid);
+              } catch (e) {}
+              globalThis.wolfeTypingTimers.delete(typingKey);
+            }, 60000);
+
+            globalThis.wolfeTypingTimers.set(typingKey, typingTimer);
+          } catch (e) {
+            console.log("⚠️ TYPING ERROR:", e.message);
+          }
+        }
 
         if (text && !text.startsWith(PREFIX) && !msg.key?.fromMe) {
           try {
@@ -586,16 +600,7 @@ if (!text.startsWith(PREFIX)) continue;
 
         console.log("📩 COMMAND:", command);
 
-        // ❤️ Auto react disabled for incoming chat messages\n\n        // ⌨️ Typing - START NOW, STOP AFTER 60 SECONDS
-        try {
-          await sock.sendPresenceUpdate("composing", jid);
-
-          setTimeout(async () => {
-            try {
-              await sock.sendPresenceUpdate("paused", jid);
-            } catch (e) {}
-          }, 60000);
-        } catch (e) {}
+        // ❤️ Auto react disabled for incoming chat messages\n\n        // Typing is managed by the incoming-text handler.
 
         let reply = null;
 
