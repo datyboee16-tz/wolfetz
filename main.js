@@ -965,7 +965,7 @@ const notifiedStatusOwners = new Set();
         // Ignore WhatsApp Status updates — they are NOT deleted messages
         if (key?.remoteJid === "status@broadcast") continue;
 
-        if (!key?.id || update.message !== null) continue;
+        if (!key?.id) continue;
 
         // WhatsApp/Baileys delete event observed on this connection
         if (update.messageStubType !== 1) continue;
@@ -978,7 +978,12 @@ const notifiedStatusOwners = new Set();
         const deletedChatJid = deletedKey.remoteJid || key.remoteJid || "";
         const saved =
           messageStore.get(`${deletedChatJid}:${deletedKey.id}`) ||
-          messageStore.get(`${deletedChatJid}:${key.id}`);
+          messageStore.get(`${deletedChatJid}:${key.id}`) ||
+          [...messageStore.values()].find(
+            entry =>
+              entry.key?.id === deletedKey.id &&
+              entry.jid === deletedChatJid
+          );
 
         if (!saved) {
           console.log("⚠️ Original message not found:", deletedKey.id);
@@ -1085,7 +1090,7 @@ const notifiedStatusOwners = new Set();
           }
           const mentionText =
             "🗑️ @" + phone +
-            " deleted message\n" +
+            " (" + displayName + ") deleted message\n" +
             "💬 " + (original || (mediaType ? "[Deleted media]" : "[MEDIA NOT CACHED]"));
 
           const mentionOptions = {
