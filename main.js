@@ -279,8 +279,10 @@ async function startBot(
     }
 
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
-      if (qr && sessionId !== "owner") {
-        console.log(`📱 CLIENT QR [${sessionJid}] — Scan with WhatsApp:`);
+      if (qr) {
+        console.log(sessionId === "owner"
+          ? "📱 WOLFE OWNER QR — Scan with WhatsApp:"
+          : `📱 CLIENT QR [${sessionJid}] — Scan with WhatsApp:`);
         qrcode.generate(qr, { small: true });
       }
 
