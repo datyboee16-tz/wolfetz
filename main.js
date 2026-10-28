@@ -279,12 +279,8 @@ async function startBot(
 
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
-        // Owner uses pairing code when explicitly enabled.
-        // Client QR handling remains unchanged.
-        if (sessionId !== "owner" || process.env.PAIRING_CODE !== "true") {
-          console.log("📱 Scan QR:");
-          qrcode.generate(qr, { small: true });
-        }
+        console.log(sessionId === "owner" ? "📱 WOLFE OWNER QR — Scan with WhatsApp:" : `📱 CLIENT QR [${sessionJid}] — Scan with WhatsApp:`);
+        qrcode.generate(qr, { small: true });
       }
 
       if (connection === "open") {
