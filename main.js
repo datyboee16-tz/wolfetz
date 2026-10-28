@@ -488,38 +488,46 @@ async function startBot(
           }
 
           if (mediaType) {
-            try {
-              const buffer = await downloadMediaMessage(
-                { ...msg, message: mediaContent },
-                "buffer",
-                {},
-                {
-                  logger: P({ level: "silent" }),
-                  reuploadRequest: sock.updateMediaMessage
-                }
-              );
-
-              if (
-                Buffer.isBuffer(buffer) &&
-                buffer.length <= 32 * 1024 * 1024 &&
-                mediaCacheBytes + buffer.length <= 64 * 1024 * 1024
-              ) {
-                savedMessage.mediaBuffer = buffer;
-                savedMessage.mediaType = mediaType;
-                savedMessage.mediaMessage = mediaContent[mediaType];
-                mediaCacheBytes += buffer.length;
-              } else {
-                console.log(
-                  "⚠️ MEDIA CACHE SKIPPED:",
-                  mediaType,
-                  Buffer.isBuffer(buffer) ? buffer.length : "no buffer",
-                  "cached bytes:",
-                  mediaCacheBytes
+            savedMessage.mediaDownloadPromise = (async () => {
+              try {
+                const buffer = await downloadMediaMessage(
+                  { ...msg, message: mediaContent },
+                  "buffer",
+                  {},
+                  {
+                    logger: P({ level: "silent" }),
+                    reuploadRequest: sock.updateMediaMessage
+                  }
                 );
+
+                if (
+                  Buffer.isBuffer(buffer) &&
+                  buffer.length <= 32 * 1024 * 1024 &&
+                  mediaCacheBytes + buffer.length <= 64 * 1024 * 1024
+                ) {
+                  savedMessage.mediaBuffer = buffer;
+                  savedMessage.mediaType = mediaType;
+                  savedMessage.mediaMessage = mediaContent[mediaType];
+                  mediaCacheBytes += buffer.length;
+                  console.log("✅ MEDIA CACHED:", mediaType, buffer.length);
+                } else {
+                  console.log(
+                    "⚠️ MEDIA CACHE SKIPPED:",
+                    mediaType,
+                    Buffer.isBuffer(buffer) ? buffer.length : "no buffer",
+                    "cached bytes:",
+                    mediaCacheBytes
+                  );
+                }
+
+                return buffer;
+              } catch (err) {
+                console.log("⚠️ MEDIA CACHE FAILED:", mediaType, err.message);
+                return null;
               }
-            } catch (err) {
-              console.log("⚠️ MEDIA CACHE FAILED:", mediaType, err.message);
-            }
+            })();
+
+            await savedMessage.mediaDownloadPromise;
           }
 
           while (messageStore.size > 500) {
@@ -1050,6 +1058,10 @@ const notifiedStatusOwners = new Set();
             continue;
           }
 
+          if (saved.mediaDownloadPromise) {
+            await saved.mediaDownloadPromise;
+          }
+
           let mediaBuffer = saved.mediaBuffer;
           let mediaType = saved.mediaType;
           let mediaContent = saved.message;
@@ -1081,7 +1093,7 @@ const notifiedStatusOwners = new Set();
               console.log("🔄 ANTI-DELETE: retrying media download:", mediaType);
 
               const recovered = await downloadMediaMessage(
-                { key: saved.key, message: saved.message },
+                { key: saved.key, message: mediaContent },
                 "buffer",
                 {},
                 {
