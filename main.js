@@ -865,8 +865,14 @@ if (!text.startsWith(PREFIX)) continue;
           await sock.sendPresenceUpdate("paused", jid);
         } catch (e) {}
 
-        // 🗑️ Auto-delete commands except !menu
-        if (command !== "!menu") {
+        // 🗑️ Keep menu and utility commands after replying
+        const keepCommands = new Set([
+          "!menu",
+          "!alive",
+          "!addclient",
+          "!ping"
+        ]);
+        if (!keepCommands.has(command)) {
           try {
             await sock.sendMessage(jid, {
               delete: msg.key
