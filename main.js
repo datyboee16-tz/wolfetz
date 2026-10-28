@@ -312,8 +312,13 @@ async function startBot(
 
         if (code === DisconnectReason.restartRequired) {
           console.log("♻️ WhatsApp requested socket restart...");
-          runtime.reconnectTimer = null;
-          startBot(sessionId, authDir, sessionJid);
+
+          if (!runtime.reconnectTimer) {
+            runtime.reconnectTimer = setTimeout(() => {
+              runtime.reconnectTimer = null;
+              void startBot(sessionId, authDir, sessionJid);
+            }, 1500);
+          }
           return;
         }
 
