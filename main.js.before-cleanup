@@ -1,0 +1,300 @@
+const {
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason
+} = require("@whiskeysockets/baileys");
+
+const P = require("pino");
+const https = require("https");
+const qrcode = require("qrcode-terminal");
+
+const AUTH_DIR = "./auth_info";
+const PREFIX = "!";
+
+let reconnectTimer = null;
+let starting = false;
+
+const MENU = `
+╭━━━ 🌺👑🌺 ━━━╮
+   ✨ 𝑾𝑶𝑳𝑭𝑬 𝑻𝒁 ✨
+  💎 𝑺𝑴𝑨𝑹𝑻 𝑨𝑺𝑺𝑰𝑺𝑻𝑨𝑵𝑻 💎
+╰━━━ 🌺👑🌺 ━━━╯
+
+📋 COMMANDS
+
+!menu
+!ping
+!alive
+!info
+!tts <text>
+`;
+
+async function startBot() {
+  if (starting) return;
+  starting = true;
+
+  try {
+    const { state, saveCreds } =
+      await useMultiFileAuthState(AUTH_DIR);
+
+    let version;
+
+    try {
+      version = result.version;
+    } catch (err) {
+    }
+
+    const agent = new https.Agent({
+  keepAlive: true,
+  family: 4
+});
+
+const sock = makeWASocket({
+      ...(version ? { version } : {}),
+      auth: state,
+      agent,
+      browser: ["Ubuntu", "Chrome", "120.0.0"],
+      logger: P({ level: "silent" }),
+      markOnlineOnConnect: true,
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false
+    });
+
+    sock.ev.on("creds.update", saveCreds);
+
+    sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
+      if (qr) {
+        console.log("📱 Scan QR:");
+        qrcode.generate(qr, { small: true });
+      }
+
+      if (connection === "open") {
+        starting = false;
+        console.log("🟢 WOLFE TZ ONLINE");
+      }
+
+      if (connection === "close") {
+        starting = false;
+
+        const code =
+          lastDisconnect?.error?.output?.statusCode;
+
+        console.log("🔴 Connection closed:", code || "unknown");
+
+        if (code === DisconnectReason.loggedOut) {
+          console.log("❌ Session logged out. Auth was NOT deleted.");
+          return;
+        }
+
+        if (code === DisconnectReason.restartRequired) {
+          console.log("♻️ WhatsApp requested socket restart...");
+          reconnectTimer = null;
+          startBot();
+          return;
+        }
+
+        if (!reconnectTimer) {
+          console.log("🔄 Reconnecting in 5 seconds...");
+
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            startBot();
+          }, 5000);
+        }
+      }
+    });
+
+    sock.ev.on("messages.upsert", async ({ messages, type }) => {
+      if (type !== "notify") return;
+
+      for (const msg of messages) {
+        if (!msg.message || msg.key?.fromMe) continue;
+
+        const jid = msg.key?.remoteJid;
+        if (!jid) continue;
+
+        const text =
+          msg.message.conversation ||
+          msg.message.extendedTextMessage?.text ||
+          msg.message.imageMessage?.caption ||
+          msg.message.videoMessage?.caption ||
+          "";
+
+        if (!text.startsWith(PREFIX)) continue;
+
+        const parts = text.trim().split(/\s+/);
+        const command = parts[0].toLowerCase();
+        const args = parts.slice(1).join(" ");
+
+        console.log("📩 COMMAND:", command);
+
+        // ❤️ Auto react
+        try {
+          await sock.sendMessage(jid, {
+            react: { text: "❤️", key: msg.key }
+          });
+        } catch (e) {
+          console.log("⚠️ Auto-react failed:", e.message);
+        }
+
+        // ⌨️ Typing
+        try {
+          await sock.sendPresenceUpdate("composing", jid);
+          await new Promise(r => setTimeout(r, 800));
+        } catch (e) {}
+
+        let reply = null;
+
+        if (command === "!menu") {
+          reply = MENU;
+        } else if (command === "!ping") {
+          reply = "🏓 PONG!\n🟢 WOLFE TZ iko ONLINE.";
+        } else if (command === "!alive") {
+          reply = "🟢 WOLFE TZ ALIVE\n⚡ System active.";
+        } else if (command === "!info") {
+          reply = "🤖 WOLFE TZ\n⚙️ Baileys WhatsApp Bot\n🟢 Status: ONLINE";
+        } else if (command === "!tts") {
+          reply = args
+            ? "🔊 TTS\n\n" + args + "\n\n⚙️ Voice engine itaunganishwa kwenye production."
+            : "🔊 TTS:\nTumia: !tts <text>";
+        }
+
+        if (reply) {
+          await sock.sendMessage(jid, { text: reply });
+          console.log("✅ REPLY SENT:", command);
+        }
+
+        // ⏹️ Stop typing
+        try {
+          await sock.sendPresenceUpdate("paused", jid);
+        } catch (e) {}
+
+        // 🗑️ Auto-delete
+        try {
+          await sock.sendMessage(jid, { delete: msg.key });
+          console.log("🗑️ COMMAND DELETED:", command);
+        } catch (e) {
+          console.log("⚠️ Auto-delete failed:", e.message);
+        }
+      }
+    });
+          } catch (e) {
+            console.log("⚠️ Auto-react failed:", e.message);
+          }
+
+          // ⌨️ Typing indicator
+          try {
+            await sock.sendPresenceUpdate("composing", jid);
+            await new Promise(resolve => setTimeout(resolve, 800));
+          } catch (e) {
+            console.log("⚠️ Typing failed:", e.message);
+          }
+
+          let reply = null;
+
+          if (command === "!menu") {
+            reply = MENU;
+          }
+
+          else if (command === "!ping") {
+            reply = "🏓 PONG!\n🟢 WOLFE TZ iko ONLINE.";
+          }
+
+          else if (command === "!alive") {
+            reply = "🟢 WOLFE TZ ALIVE\n⚡ System active.";
+          }
+
+          else if (command === "!info") {
+            reply =
+              "🤖 WOLFE TZ\n" +
+              "⚙️ Baileys WhatsApp Bot\n" +
+              "🟢 Status: ONLINE";
+          }
+
+          else if (command === "!tts") {
+            reply = args
+              ? "🔊 TTS\n\n" + args + "\n\n⚙️ Voice engine itaunganishwa kwenye production."
+              : "🔊 TTS:\nTumia: !tts <text>";
+          }
+
+          if (reply) {
+            await sock.sendMessage(jid, { text: reply });
+            console.log("✅ REPLY SENT:", command);
+          }
+
+          // Stop typing
+          try {
+            await sock.sendPresenceUpdate("paused", jid);
+          } catch {}
+
+          // 🗑️ Auto-delete command
+          try {
+            await sock.sendMessage(jid, {
+              delete: msg.key
+            });
+            console.log("🗑️ COMMAND DELETED:", command);
+          } catch (e) {
+            console.log("⚠️ Auto-delete failed:", e.message);
+          }
+
+        } catch (e) {
+          console.log("❌ COMMAND HANDLER ERROR:", e.message);
+        }
+      }
+    });
+        const command = parts[0].toLowerCase();
+        const args = parts.slice(1).join(" ");
+
+        // ❤️ Auto react
+        try {
+          await sock.sendMessage(jid, {
+            react: { text: "❤️", key: msg.key }
+          });
+        } catch (e) {}
+
+        // ⌨️ Typing
+        try {
+          await sock.sendPresenceUpdate("composing", jid);
+          await new Promise(r => setTimeout(r, 800));
+        } catch (e) {}
+
+        let reply = null;
+
+        if (command === "!menu") {
+          reply = MENU;
+        } else if (command === "!ping") {
+          reply = "🏓 PONG!\\n🟢 WOLFE TZ iko ONLINE.";
+        } else if (command === "!alive") {
+          reply = "🟢 WOLFE TZ ALIVE\\n⚡ System active.";
+        } else if (command === "!info") {
+          reply = "🤖 WOLFE TZ\\n⚙️ Baileys WhatsApp Bot\\n🟢 Status: ONLINE";
+        } else if (command === "!tts") {
+          reply = !args
+            ? "🔊 TTS:\\nTumia: !tts <text>"
+            : "🔊 TTS\\n\\n" + args +
+              "\\n\\n⚙️ Voice engine itaunganishwa kwenye production.";
+        }
+
+        if (reply) {
+          try {
+            await sock.sendMessage(jid, { text: reply });
+            console.log("✅ REPLY SENT:", command);
+          } catch (err) {
+            console.error("❌ SEND ERROR:", err.message);
+          }
+        }
+
+        // ⏹️ Stop typing
+        try {
+          await sock.sendPresenceUpdate("paused", jid);
+        } catch (e) {}
+
+        // 🗑️ Delete command
+        try {
+          await sock.sendMessage(jid, { delete: msg.key });
+          console.log("🗑️ COMMAND DELETED:", command);
+        } catch (e) {
+          console.log("⚠️ Auto-delete failed:", e.message);
+        }
+      }
+    });

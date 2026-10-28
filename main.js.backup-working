@@ -1,0 +1,182 @@
+const {
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason,
+  fetchLatestWaWebVersion
+} = require("@whiskeysockets/baileys");
+
+const P = require("pino");
+const https = require("https");
+const qrcode = require("qrcode-terminal");
+
+const AUTH_DIR = "./auth_info";
+const PREFIX = "!";
+
+let reconnectTimer = null;
+let starting = false;
+
+const MENU = `
+╭━━━ 🌺👑🌺 ━━━╮
+   ✨ 𝑾𝑶𝑳𝑭𝑬 𝑻𝒁 ✨
+  💎 𝑺𝑴𝑨𝑹𝑻 𝑨𝑺𝑺𝑰𝑺𝑻𝑨𝑵𝑻 💎
+╰━━━ 🌺👑🌺 ━━━╯
+
+📋 COMMANDS
+
+!menu
+!ping
+!alive
+!info
+!tts <text>
+`;
+
+async function startBot() {
+  if (starting) return;
+  starting = true;
+
+  try {
+    const { state, saveCreds } =
+      await useMultiFileAuthState(AUTH_DIR);
+
+    let version;
+
+    try {
+      const result = await fetchLatestWaWebVersion();
+      version = result.version;
+      console.log("🌐 WA Web version:", version.join("."));
+    } catch (err) {
+      console.log("⚠️ Live WA version failed, using default Baileys version");
+    }
+
+    const agent = new https.Agent({
+  keepAlive: true,
+  family: 4
+});
+
+const sock = makeWASocket({
+      ...(version ? { version } : {}),
+      auth: state,
+      agent,
+      browser: ["Ubuntu", "Chrome", "120.0.0"],
+      logger: P({ level: "silent" }),
+      markOnlineOnConnect: true,
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false
+    });
+
+    sock.ev.on("creds.update", saveCreds);
+
+    sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
+      if (qr) {
+        console.log("📱 Scan QR:");
+        qrcode.generate(qr, { small: true });
+      }
+
+      if (connection === "open") {
+        starting = false;
+        console.log("🟢 WOLFE TZ ONLINE");
+      }
+
+      if (connection === "close") {
+        starting = false;
+
+        const code =
+          lastDisconnect?.error?.output?.statusCode;
+
+        console.log("🔴 Connection closed:", code || "unknown");
+
+        if (code === DisconnectReason.loggedOut) {
+          console.log("❌ Session logged out. Auth was NOT deleted.");
+          return;
+        }
+
+        if (!reconnectTimer) {
+          console.log("🔄 Reconnecting in 5 seconds...");
+
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            startBot();
+          }, 5000);
+        }
+      }
+    });
+
+    sock.ev.on("messages.upsert", async ({ messages, type }) => {
+      if (type !== "notify") return;
+
+      for (const msg of messages) {
+        if (!msg.message || msg.key.fromMe) continue;
+
+        const jid = msg.key.remoteJid;
+        if (!jid) continue;
+
+        const text =
+          msg.message.conversation ||
+          msg.message.extendedTextMessage?.text ||
+          msg.message.imageMessage?.caption ||
+          msg.message.videoMessage?.caption ||
+          "";
+
+        if (!text.startsWith(PREFIX)) continue;
+
+        const parts = text.trim().split(/\s+/);
+        const command = parts[0].toLowerCase();
+        const args = parts.slice(1).join(" ");
+
+        if (command === "!menu") {
+          await sock.sendMessage(jid, { text: MENU });
+        }
+
+        else if (command === "!ping") {
+          await sock.sendMessage(jid, {
+            text: "🏓 PONG!\n🟢 WOLFE TZ iko ONLINE."
+          });
+        }
+
+        else if (command === "!alive") {
+          await sock.sendMessage(jid, {
+            text: "🟢 WOLFE TZ ALIVE\n⚡ System active."
+          });
+        }
+
+        else if (command === "!info") {
+          await sock.sendMessage(jid, {
+            text:
+              "🤖 WOLFE TZ\n" +
+              "⚙️ Baileys WhatsApp Bot\n" +
+              "🟢 Status: ONLINE"
+          });
+        }
+
+        else if (command === "!tts") {
+          if (!args) {
+            await sock.sendMessage(jid, {
+              text: "🔊 TTS:\nTumia: !tts <text>"
+            });
+          } else {
+            await sock.sendMessage(jid, {
+              text:
+                "🔊 TTS\n\n" +
+                args +
+                "\n\n⚙️ Voice engine itaunganishwa kwenye production."
+            });
+          }
+        }
+      }
+    });
+
+  } catch (err) {
+    starting = false;
+    console.error("❌ START ERROR:", err.message);
+
+    if (!reconnectTimer) {
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        startBot();
+      }, 5000);
+    }
+  }
+}
+
+console.log("🚀 Starting WOLFE TZ...");
+startBot();

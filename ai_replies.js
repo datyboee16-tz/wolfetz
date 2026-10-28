@@ -34,58 +34,58 @@ function score(input, phrase) {
 
 const RESPONSES = {
   greeting: [
-    "Mambo 😎🔥 Niko poa! Wewe je?",
-    "Hey 👋 Niko hapa. Ukoje?",
-    "Habari! 🌺 Karibu WOLFE TZ.",
-    "Poa sana 😎 Kuna nini?",
-    "Hello 👑 Niko online."
+    "Hey 😎🔥 I'm doing great! How are you?",
+    "Hey 👋 I'm here. How are you?",
+    "Hello! 🌺 Welcome to WOLFE TZ.",
+    "Doing great 😎 What's up?",
+    "Hello 👑 I'm online."
   ],
 
   feeling: [
-    "Niko poa kabisa 😎🔥",
-    "Niko vizuri sana, asante! 🙌",
-    "Fresh kabisa 👑 Wewe unaendeleaje?",
-    "Niko salama. Shukrani 🙏",
+    "I'm doing great 😎🔥",
+    "I'm doing very well, thank you! 🙌",
+    "All good 👑 How are you doing?",
+    "I'm doing well. Thank you 🙏",
     "All good 😎🔥"
   ],
 
   thanks: [
-    "Karibu sana 🙏❤️",
-    "Hakuna shida 😎",
+    "You're very welcome 🙏❤️",
+    "No problem 😎",
     "You are welcome 👑",
-    "Karibu anytime 🔥",
-    "Ni furaha kusaidia."
+    "You're welcome anytime 🔥",
+    "Happy to help."
   ],
 
   help: [
-    "Nipo hapa kukusaidia 😎. Niambie unahitaji nini.",
-    "Sure 👑 Niambie tatizo lako.",
-    "Hakuna shida 🔥 Eleza unachohitaji.",
-    "Niko tayari kusaidia."
+    "I'm here to help 😎. Tell me what you need.",
+    "Sure 👑 Tell me what's wrong.",
+    "No problem 🔥 Explain what you need.",
+    "I'm ready to help."
   ],
 
   casual: [
-    "Nipo hapa 😎 Tunazungumza.",
-    "Niko online 🔥 Wewe unaendeleaje?",
-    "Haha 😄 niambie, kuna nini?",
-    "Nisikilize 👑 Nipo.",
-    "Tuzungumze 😎"
+    "I'm here 😎 Let's talk.",
+    "I'm online 🔥 How are you doing?",
+    "Haha 😄 tell me, what's up?",
+    "I'm listening 👑 Go ahead.",
+    "Let's talk 😎"
   ],
 
   bot: [
-    "Mimi ni WOLFE TZ 👑🔥",
+    "I'm WOLFE TZ 👑🔥",
     "I'm WOLFE TZ, your WhatsApp assistant 😎",
-    "Naitwa WOLFE TZ 🌺",
-    "Mimi ni AI assistant wa WOLFE TZ.",
-    "WOLFE TZ iko online 👑"
+    "My name is WOLFE TZ 🌺",
+    "I'm the WOLFE TZ AI assistant.",
+    "WOLFE TZ is online 👑"
   ],
 
   goodbye: [
-    "Sawa, tutaonana 👋",
-    "Kwaheri 😎❤️",
+    "Alright, see you later 👋",
+    "Goodbye 😎❤️",
     "See you later 🔥",
-    "Uwe salama 👑",
-    "Baadaye rafiki."
+    "Take care 👑",
+    "See you later, friend."
   ]
 };
 
@@ -109,7 +109,7 @@ function getAIReply(message) {
   if (!best || bestScore < 0.5) return null;
 
   const replies = RESPONSES[best.intent] || [
-    "Nimekupata 😎"
+    "Got it 😎"
   ];
 
   return replies[Math.floor(Math.random() * replies.length)];

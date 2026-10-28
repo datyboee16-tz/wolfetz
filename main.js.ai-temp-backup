@@ -1,0 +1,728 @@
+const {
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason
+} = require("@whiskeysockets/baileys");
+
+const P = require("pino");
+const https = require("https");
+const qrcode = require("qrcode-terminal");
+const fs = require("fs");
+const { getAIReply } = require("./ai_replies");
+const path = require("path");
+
+const AUTH_DIR = "./auth_info";
+const PREFIX = "!";
+
+const OWNER_JID = "255658178812@s.whatsapp.net";
+const CLIENT_LIMIT = Infinity;
+const sessionRuntime = new Map();
+const sessionSockets = new Map();
+
+const CLIENTS_DIR = path.join(__dirname, "clients");
+const CLIENT_CONFIG = path.join(CLIENTS_DIR, "config.json");
+
+function loadClientConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(CLIENT_CONFIG, "utf8"));
+  } catch {
+    return {
+      owner: "255658178812@s.whatsapp.net",
+      requireApproval: true,
+      clients: {}
+    };
+  }
+}
+
+function saveClientConfig(config) {
+  fs.mkdirSync(CLIENTS_DIR, { recursive: true });
+  fs.writeFileSync(CLIENT_CONFIG, JSON.stringify(config, null, 2));
+}
+
+function normalizePhone(input) {
+  let phone = (input || "").replace(/\\D/g, "");
+
+  if (phone.startsWith("0")) {
+    phone = "255" + phone.slice(1);
+  }
+
+  return phone;
+}
+
+function isClientApproved(jid) {
+  const config = loadClientConfig();
+  return jid === config.owner || config.clients?.[jid]?.approved === true;
+}
+
+const CLIENT_MENU = `
+╭━━━〔 🐺 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 〕━━━╮
+┃
+┃      ⚡ 𝐒𝐌𝐀𝐑𝐓 • 𝐅𝐀𝐒𝐓 • 𝐑𝐄𝐋𝐈𝐀𝐁𝐋𝐄
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  ◈ 𝐀𝐕𝐀𝐈𝐋𝐀𝐁𝐋𝐄 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
+┃
+┃  💜 !menu
+┃  🏓 !ping
+┃  🟢 !alive
+┃  👤 !info
+┃  🔊 !tts <text>
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  ◈ 𝐁𝐎𝐓 𝐒𝐘𝐒𝐓𝐄𝐌
+┃
+┃  🛡️ Anti-Delete   • ACTIVE
+┃  👁️ Status View   • ACTIVE
+┃  💜 Status React  • ACTIVE
+┃  🤖 Auto Reply    • ACTIVE
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  🐺 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙
+┃  𝐁𝐔𝐈𝐋𝐓 𝐅𝐑𝐎𝐌 𝐙𝐄𝐑𝐎.
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+`;
+
+const OWNER_MENU = `
+╭━━━〔 👑 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 〕━━━╮
+┃
+┃      🔐 𝐎𝐖𝐍𝐄𝐑 𝐂𝐎𝐍𝐓𝐑𝐎𝐋
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  ◈ 𝐏𝐔𝐁𝐋𝐈𝐂 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒
+┃
+┃  💜 !menu
+┃  🏓 !ping
+┃  🟢 !alive
+┃  👤 !info
+┃  🔊 !tts <text>
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  ◈ 𝐂𝐋𝐈𝐄𝐍𝐓 𝐌𝐀𝐍𝐀𝐆𝐄𝐌𝐄𝐍𝐓
+┃
+┃  👥 !clients
+┃  👑 OWNER ACCESS ONLY
+┃  👤 CLIENT LIMIT • 5
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃  ◈ 𝐒𝐘𝐒𝐓𝐄𝐌 𝐒𝐓𝐀𝐓𝐔𝐒
+┃
+┃  🛡️ Anti-Delete   • ACTIVE
+┃  👁️ Status View   • ACTIVE
+┃  💜 Status React  • ACTIVE
+┃  🤖 Auto Reply    • ACTIVE
+┃
+┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+┃
+┃      👑 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙
+┃   𝐁𝐔𝐈𝐋𝐃 • 𝐂𝐑𝐄𝐀𝐓𝐄 • 𝐃𝐎𝐌𝐈𝐍𝐀𝐓𝐄
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+`;
+
+async function startBot(
+  sessionId = "owner",
+  authDir = AUTH_DIR,
+  sessionJid = OWNER_JID
+) {
+  let runtime = sessionRuntime.get(sessionId);
+
+  if (!runtime) {
+    runtime = {
+      starting: false,
+      reconnectTimer: null,
+      stopping: false
+    };
+    sessionRuntime.set(sessionId, runtime);
+  }
+
+  if (runtime.starting) return;
+  runtime.starting = true;
+
+  const messageStore = new Map();
+  let pairingRequested = false;
+
+  try {
+    if (
+      sessionId === "owner" &&
+      process.env.PAIRING_RESET === "true" &&
+      !globalThis.wolfePairingResetDone
+    ) {
+      globalThis.wolfePairingResetDone = true;
+      console.log("🧹 Resetting owner auth files...");
+      if (fs.existsSync(authDir)) {
+        for (const file of fs.readdirSync(authDir)) {
+          const fullPath = path.join(authDir, file);
+          try {
+            if (fs.lstatSync(fullPath).isFile()) {
+              fs.unlinkSync(fullPath);
+            }
+          } catch (e) {
+            console.log("⚠️ Could not remove:", file, e.message);
+          }
+        }
+      }
+    }
+
+    const { state, saveCreds } =
+      await useMultiFileAuthState(authDir);
+
+    const agent = new https.Agent({
+      keepAlive: true,
+      family: 4
+    });
+
+    const sock = makeWASocket({
+      auth: state,
+      getMessage: async (key) => {
+        const saved = messageStore.get(key.id);
+        return saved?.message || undefined;
+      },
+      agent,
+      browser: ["Ubuntu", "Chrome", "120.0.0"],
+      logger: P({ level: "silent" }),
+      markOnlineOnConnect: true,
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false
+    });
+
+    sessionSockets.set(sessionId, sock);
+
+    sock.ev.on("creds.update", saveCreds);
+
+    if (
+      process.env.PAIRING_CODE === "true" &&
+      !state.creds.registered
+    ) {
+      const phone = process.env.PAIRING_PHONE;
+
+      if (!phone) {
+        console.log("❌ PAIRING_PHONE is missing");
+      } else {
+        setTimeout(async () => {
+          try {
+            const code = await sock.requestPairingCode(phone);
+            console.log("╔══════════════════════════════════╗");
+            console.log("📱 WOLFE TZ PAIRING CODE:", code);
+            console.log("📱 WhatsApp → Linked devices → Link with phone number");
+            console.log("╚══════════════════════════════════╝");
+          } catch (e) {
+            console.log("❌ PAIRING CODE ERROR:", e.message);
+          }
+        }, 3000);
+      }
+    }
+
+    sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
+      if (qr) {
+        console.log("📱 Scan QR:");
+        qrcode.generate(qr, { small: true });
+      }
+
+      // CLIENT SESSION PAIRING
+      if (
+        sessionId !== "owner" &&
+        !state.creds.registered &&
+        qr &&
+        !pairingRequested
+      ) {
+        pairingRequested = true;
+
+        setTimeout(async () => {
+          try {
+            const phone = sessionJid.replace("@s.whatsapp.net", "");
+            const code = await sock.requestPairingCode(phone);
+
+            console.log(`📱 CLIENT PAIRING [${phone}]: ${code}`);
+
+            const ownerSock = sessionSockets.get("owner");
+
+            if (ownerSock) {
+              await ownerSock.sendMessage(OWNER_JID, {
+                text:
+                  `🐺 WOLFE TZ CLIENT SESSION\n\n` +
+                  `📱 Number: ${phone}\n` +
+                  `🔐 Pairing Code: ${code}\n\n` +
+                  `👑 Owner approval required.`
+              });
+            }
+          } catch (err) {
+            pairingRequested = false;
+            console.error(
+              `❌ CLIENT PAIRING ERROR [${sessionJid}]:`,
+              err?.message || err
+            );
+          }
+        }, 2500);
+      }
+
+      if (connection === "open") {
+        runtime.starting = false;
+
+        if (sessionId === "owner") {
+          console.log("🟢 WOLFE TZ OWNER ONLINE");
+        } else {
+          const config = loadClientConfig();
+
+          if (config.clients?.[sessionJid]) {
+            config.clients[sessionJid].status = "online";
+            config.clients[sessionJid].approved = true;
+            config.clients[sessionJid].lastOnline =
+              new Date().toISOString();
+            saveClientConfig(config);
+          }
+
+          console.log(`🟢 WOLFE CLIENT ONLINE: ${sessionJid}`);
+        }
+      }
+
+      if (connection === "close") {
+        runtime.starting = false;
+
+        if (sessionId !== "owner") {
+          const config = loadClientConfig();
+
+          if (config.clients?.[sessionJid]) {
+            config.clients[sessionJid].status = "offline";
+            config.clients[sessionJid].lastOffline =
+              new Date().toISOString();
+            saveClientConfig(config);
+          }
+        }
+
+        const code =
+          lastDisconnect?.error?.output?.statusCode;
+
+        console.log("🔴 Connection closed:", code || "unknown");
+
+        if (code === DisconnectReason.loggedOut) {
+          console.log("❌ Session logged out. Auth was NOT deleted.");
+          return;
+        }
+
+        if (code === DisconnectReason.restartRequired) {
+          console.log("♻️ WhatsApp requested socket restart...");
+          runtime.reconnectTimer = null;
+          startBot(sessionId, authDir, sessionJid);
+          return;
+        }
+
+        if (!runtime.reconnectTimer) {
+          console.log("🔄 Reconnecting in 5 seconds...");
+
+          runtime.reconnectTimer = setTimeout(() => {
+            runtime.reconnectTimer = null;
+            startBot(sessionId, authDir, sessionJid);
+          }, 5000);
+        }
+      }
+    });
+
+    sock.ev.on("messages.upsert", async ({ messages, type }) => {
+      if (type !== "notify") return;
+
+      for (const msg of messages) {
+        if (!msg.message) continue;
+
+        const jid = msg.key?.remoteJid;
+        if (sessionId === "owner") console.log("OWNER MESSAGE JID:", msg.key?.remoteJid, "ALT:", msg.key?.remoteJidAlt);
+        if (!jid) continue;
+
+        // 🛡️ SAVE MESSAGE FOR ANTI-DELETE
+        if (!msg.key?.fromMe && msg.key?.id) {
+          messageStore.set(msg.key.id, {
+            jid,
+            key: msg.key,
+            message: msg.message,
+            text:
+              msg.message?.conversation ||
+              msg.message?.extendedTextMessage?.text ||
+              msg.message?.imageMessage?.caption ||
+              msg.message?.videoMessage?.caption ||
+              msg.message?.documentMessage?.caption ||
+              msg.message?.audioMessage?.caption ||
+              ""
+          });
+
+          if (messageStore.size > 500) {
+            const firstKey = messageStore.keys().next().value;
+            messageStore.delete(firstKey);
+          }
+        }
+
+        const text =
+          msg.message.conversation ||
+          msg.message.extendedTextMessage?.text ||
+          msg.message.imageMessage?.caption ||
+          msg.message.videoMessage?.caption ||
+          "";
+
+        // ⌨️ START TYPING IMMEDIATELY FOR ANY INCOMING TEXT
+        try {
+          await sock.sendPresenceUpdate("composing", jid);
+
+          setTimeout(async () => {
+            try {
+              await sock.sendPresenceUpdate("paused", jid);
+            } catch (e) {}
+          }, 60000);
+        } catch (e) {}
+
+        if (!text.startsWith(PREFIX)) {
+          const aiReply = getAIReply(text);
+          if (aiReply) {
+            try {
+              await sock.sendMessage(jid, { text: aiReply });
+              console.log("🤖 AI REPLY SENT");
+            } catch (e) {
+              console.log("❌ AI SEND ERROR:", e.message);
+            }
+          }
+          try { await sock.sendPresenceUpdate("paused", jid); } catch (e) {}
+          continue;
+        }
+
+        const parts = text.trim().split(/\s+/);
+        const command = parts[0].toLowerCase();
+        const args = parts.slice(1).join(" ");
+
+        console.log("📩 COMMAND:", command);
+
+        // ❤️ Auto react disabled for incoming chat messages\n\n        // ⌨️ Typing - START NOW, STOP AFTER 60 SECONDS
+        try {
+          await sock.sendPresenceUpdate("composing", jid);
+
+          setTimeout(async () => {
+            try {
+              await sock.sendPresenceUpdate("paused", jid);
+            } catch (e) {}
+          }, 60000);
+        } catch (e) {}
+
+        let reply = null;
+
+        // 👑 OWNER + CLIENT COMMAND ROUTING
+        const isOwnerSession = sessionId === "owner" && (jid === OWNER_JID || msg.key?.remoteJidAlt === OWNER_JID);
+
+        if (command === "!menu") {
+          reply = isOwnerSession ? OWNER_MENU : CLIENT_MENU;
+
+        } else if (command === "!clients") {
+          if (!isOwnerSession) {
+            reply = "🔐 OWNER ONLY\n\n👑 Only WOLFE TZ owner can manage clients.";
+          } else {
+            const config = loadClientConfig();
+            const clients = Object.entries(config.clients || {});
+
+            reply = clients.length
+              ? "👑 WOLFE CLIENTS\\n\\n" +
+                clients.map(([id, c], i) =>
+                  `${i + 1}. ${id} — ${c.status === "online" ? "🟢 ONLINE" : c.status === "starting" ? "🟡 STARTING" : "🔴 OFFLINE"}`
+                ).join("\\n")
+              : "👑 WOLFE CLIENTS\\n\\n📭 No clients yet.";
+          }
+
+        } else if (command === "!addclient") {
+          if (!isOwnerSession) {
+            reply = "🔐 OWNER ONLY\\n\\n👑 Only WOLFE TZ owner can add clients.";
+          } else {
+            const phone = normalizePhone(args);
+            const ownerPhone = OWNER_JID.replace("@s.whatsapp.net", "");
+
+            if (!phone || phone.length < 10) {
+              reply = "❌ Tumia: !addclient 2557XXXXXXXX";
+            } else if (phone === ownerPhone) {
+              reply = "❌ Owner account tayari ni WOLFE TZ owner.";
+            } else {
+              const config = loadClientConfig();
+              const clients = config.clients || {};
+              const clientJid = `${phone}@s.whatsapp.net`;
+
+              if (clients[clientJid]) {
+                reply = `⚠️ Client ${phone} tayari ipo.`;
+              } else if (Object.keys(clients).length >= CLIENT_LIMIT) {
+                reply = `❌ Client limit imefika: ${CLIENT_LIMIT}.`;
+              } else {
+                config.clients[clientJid] = {
+                  approved: true,
+                  status: "starting",
+                  createdAt: new Date().toISOString()
+                };
+
+                saveClientConfig(config);
+
+                const clientDir = path.join(
+                  AUTH_DIR,
+                  "clients",
+                  phone
+                );
+
+                const clientSessionId = `client:${phone}`;
+
+                void startBot(
+                  clientSessionId,
+                  clientDir,
+                  clientJid
+                );
+
+                reply =
+                  `🐺 WOLFE TZ CLIENT\\n\\n` +
+                  `📱 Number: ${phone}\\n` +
+                  `🟡 Session: STARTING\\n\\n` +
+                  `🔐 Pairing code itatumwa kwa Owner.\\n` +
+                  `👑 Mpe client code hiyo ili a-link WhatsApp yake.`;
+              }
+            }
+          }
+
+        } else if (sessionId === "owner" && !isClientApproved(jid)) {
+          reply = "🔐 WOLFE TZ\n\n⏳ Account haija-approveiwa na Admin.\n👑 Subiri owner approval.";
+        } else if (command === "!ping") {
+          reply =
+            "╭━━〔 💜 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 〕━━╮\n" +
+            "┃ 🏓 𝐏𝐎𝐍𝐆!\n" +
+            "┃ 🟢 System ONLINE\n" +
+            "┃ ⚡ Response: FAST\n" +
+            "╰━━━━━━━━━━━━━━━━╯";
+
+        } else if (command === "!alive") {
+          reply =
+            "╭━━〔 🟢 𝐖𝐎𝐋𝐅𝐄 𝐀𝐋𝐈𝐕𝐄 〕━━╮\n" +
+            "┃ 💜 Bot: ONLINE\n" +
+            "┃ ⚡ System: ACTIVE\n" +
+            "┃ 🛡️ Protection: ACTIVE\n" +
+            "╰━━━━━━━━━━━━━━━━━━╯";
+
+        } else if (command === "!info") {
+          reply =
+            "╭━━〔 👑 𝐖𝐎𝐋𝐅𝐄 𝐓𝐙 〕━━╮\n" +
+            "┃ 🤖 Smart WhatsApp Bot\n" +
+            "┃ ⚙️ Engine: Baileys\n" +
+            "┃ 🟢 Status: ONLINE\n" +
+            "┃ 🛡️ Security: ACTIVE\n" +
+            "╰━━━━━━━━━━━━━━━━━━╯";
+
+        } else if (command === "!tts") {
+          reply = args
+            ? "╭━━〔 🔊 𝐖𝐎𝐋𝐅𝐄 𝐓𝐓𝐒 〕━━╮\\n" +
+              "┃ 🎙️ Text received:\\n" +
+              "┃ " + args + "\\n" +
+              "┃\\n" +
+              "┃ ⚙️ Voice engine: Production\n" +
+              "╰━━━━━━━━━━━━━━━━━━╯"
+            : "╭━━〔 🔊 𝐓𝐓𝐒 〕━━╮\n" +
+              "┃ Tumia: !tts <text>\n" +
+              "╰━━━━━━━━━━━━━━╯";
+        }
+
+        if (reply) {
+          try {
+            await sock.sendMessage(jid, { text: reply });
+            console.log("✅ REPLY SENT:", command);
+          } catch (e) {
+            console.log("❌ SEND ERROR:", e.message);
+          }
+        }
+
+        // ⏹️ Stop typing
+        try {
+          await sock.sendPresenceUpdate("paused", jid);
+        } catch (e) {}
+
+        // 🗑️ Auto-delete command
+        try {
+          await sock.sendMessage(jid, {
+            delete: msg.key
+          });
+          console.log("🗑️ COMMAND DELETED:", command);
+        } catch (e) {
+          console.log("⚠️ Auto-delete failed:", e.message);
+        }
+      }
+    });
+
+    // 🛡️ ANTI-DELETE — BAILEYS REVOKE
+
+    // 👀 INSTANT STATUS VIEW + 💜 REACTION
+    const processedStatuses = new Set();
+const notifiedStatusOwners = new Set();
+
+    sock.ev.on("messages.upsert", async ({ messages }) => {
+      for (const status of messages) {
+        if (status.key?.remoteJid !== "status@broadcast") continue;
+
+        const statusId = status.key?.id;
+        if (!statusId) continue;
+
+        if (status.key?.fromMe === true) {
+          console.log("⏭️ OWN STATUS SKIPPED:", statusId);
+          continue;
+        }
+
+        if (processedStatuses.has(statusId)) {
+          console.log("⏭️ STATUS ALREADY PROCESSED:", statusId);
+          continue;
+        }
+
+        processedStatuses.add(statusId);
+
+        if (processedStatuses.size > 1000) {
+          const first = processedStatuses.values().next().value;
+          processedStatuses.delete(first);
+        }
+
+        const key = status.key || {};
+
+        const normalizeJid = (jid) =>
+          typeof jid === "string"
+            ? jid.replace(/:\d+(?=@s\\.whatsapp\\.net$)/, "")
+            : null;
+
+        const candidates = [
+          key.remoteJidAlt,
+          key.participantAlt,
+          key.senderPn,
+          key.participant,
+          status.participant
+        ].filter(Boolean);
+
+        const myJid = normalizeJid(sock.user?.id);
+
+        const statusOwner =
+          normalizeJid(key.participantPn) ||
+          normalizeJid(key.remoteJidAlt) ||
+          normalizeJid(key.senderPn) ||
+          candidates
+            .map(normalizeJid)
+            .find(jid =>
+              jid &&
+              jid.endsWith("@s.whatsapp.net") &&
+              jid !== myJid
+            ) || null;
+
+        console.log("📱 STATUS:", statusId);
+        console.log("📱 OWNER:", statusOwner || "UNKNOWN");
+
+        try {
+          await sock.readMessages([status.key]);
+          console.log("👀 STATUS VIEWED INSTANTLY:", statusId);
+
+
+        } catch (e) {
+          console.log("⚠️ STATUS VIEW ERROR:", e.message);
+        }
+
+        try {
+          const reactionKey = status.key;
+
+          if (!statusOwner) {
+            console.log("⚠️ STATUS LIKE SKIPPED: owner unknown");
+          } else {
+            await sock.sendMessage("status@broadcast", {
+              react: {
+                text: "💜",
+                key: reactionKey
+              }
+            }, {
+              statusJidList: [statusOwner]
+            });
+
+            console.log("💜 STATUS AUTO-LIKED:", statusId, "OWNER:", statusOwner);
+          }
+
+          console.log("💜 STATUS REACTION SENT:", statusId);
+          console.log("💜 REACTION PARTICIPANT:", reactionKey.participant);
+        } catch (e) {
+          console.log("⚠️ STATUS REACTION ERROR:", e.message);
+        }
+
+        // 💜 Native WhatsApp status reaction only — NO CHAT MESSAGE
+        console.log("💜 WOLFE STATUS REACTION DONE:", statusId);
+      }
+    });
+
+    sock.ev.on("messages.update", async (updates) => {
+      for (const item of updates) {
+        const key = item.key;
+        const update = item.update || {};
+
+        // Ignore WhatsApp Status updates — they are NOT deleted messages
+        if (key?.remoteJid === "status@broadcast") continue;
+
+        if (!key?.id || update.message !== null) continue;
+
+        // WhatsApp/Baileys delete event observed on this connection
+        if (update.messageStubType !== 1) continue;
+
+        const deletedKey = update.key || key;
+
+        console.log("🛡️ DELETE DETECTED:", deletedKey.id);
+
+        // Try original key first, then delete-event key
+        const saved =
+          messageStore.get(key.id) ||
+          messageStore.get(deletedKey.id);
+
+        if (!saved) {
+          console.log("⚠️ Original message not found:", deletedKey.id);
+          continue;
+        }
+
+        const ownerJid = "255658178812@s.whatsapp.net";
+
+        const original =
+          saved.message?.conversation ||
+          saved.message?.extendedTextMessage?.text ||
+          saved.message?.imageMessage?.caption ||
+          saved.message?.videoMessage?.caption ||
+          saved.message?.documentMessage?.caption ||
+          "";
+
+        const senderId =
+          deletedKey.senderPn ||
+          key.senderPn ||
+          saved.key?.senderPn ||
+          deletedKey.participant ||
+          key.participant ||
+          saved.jid ||
+          "UNKNOWN";
+
+        try {
+          await sock.sendMessage(ownerJid, {
+            text:
+              "👤 Sender ID: " + senderId +
+              "\n📩 Deleted message: " + (original || "[MEDIA/NON-TEXT]")
+          });
+
+          console.log("✅ ANTI-DELETE SENT TO OWNER");
+          console.log("👤 SENDER:", senderId);
+        } catch (e) {
+          console.log("❌ ANTI-DELETE ERROR:", e.message);
+        }
+
+        messageStore.delete(key.id);
+        messageStore.delete(deletedKey.id);
+      }
+    });
+
+    // 🛡️ ANTI-DELETE — TEXT + SENDER ID
+
+
+  } catch (err) {
+    runtime.starting = false;
+    console.error("❌ BOT ERROR:", err.message);
+
+    if (!runtime.reconnectTimer) {
+      runtime.reconnectTimer = setTimeout(() => {
+        runtime.reconnectTimer = null;
+        startBot(sessionId, authDir, sessionJid);
+      }, 5000);
+    }
+  }
+}
+
+startBot("owner", AUTH_DIR, OWNER_JID);
