@@ -235,6 +235,8 @@ async function startBot(
 
 
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
+      // Ignore events from an outdated socket after a newer one replaces it.
+      if (sessionSockets.get(sessionId) !== sock) return;
       if (qr) {
         console.log(sessionId === "owner"
           ? "📱 WOLFE OWNER QR — Scan with WhatsApp:"
