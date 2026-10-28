@@ -336,69 +336,21 @@ async function startBot(
 
         console.log("🔴 Connection closed:", code || "unknown");
 
-        if (code === DisconnectReason.loggedOut && sessionId === "owner") {
-          console.log("❌ OWNER SESSION LOGGED OUT (401).");
-          console.log("🧹 Clearing rejected owner auth files and restarting pairing...");
-
-          try {
-            if (fs.existsSync(authDir)) {
-              for (const file of fs.readdirSync(authDir)) {
-                const fullPath = path.join(authDir, file);
-                try {
-                  if (fs.lstatSync(fullPath).isFile()) {
-                    fs.unlinkSync(fullPath);
-                  }
-                } catch (e) {
-                  console.log("⚠️ Could not remove owner auth file:", file, e.message);
-                }
-              }
-            }
-          } catch (e) {
-            console.error("❌ Owner auth recovery failed:", e.message);
-            runtime.reconnectTimer = null;
-            return;
-          }
-
-          runtime.pairingRequested = false;
-          runtime.qrPrinted = false;
-          runtime.reconnectTimer = setTimeout(() => {
-            runtime.reconnectTimer = null;
-            startBot(sessionId, authDir, sessionJid);
-          }, 2000);
-          return;
-        }
-
         if (code === DisconnectReason.loggedOut) {
-          console.log("❌ Client session logged out. Resetting client auth for recovery...");
+          console.log(`❌ SESSION LOGGED OUT: ${sessionId}`);
+          console.log("🔒 Auth files preserved; no automatic auth deletion.");
 
-          try {
-            if (fs.existsSync(authDir)) {
-              for (const file of fs.readdirSync(authDir)) {
-                const fullPath = path.join(authDir, file);
-
-                try {
-                  if (fs.lstatSync(fullPath).isFile()) {
-                    fs.unlinkSync(fullPath);
-                  }
-                } catch (e) {
-                  console.log("⚠️ Could not remove auth file:", file, e.message);
-                }
-              }
-            }
-
-            console.log("🧹 Auth reset complete.");
-            runtime.reconnectTimer = null;
-
-            setTimeout(() => {
-              if (!runtime.stopping) {
-                startBot(sessionId, authDir, sessionJid);
-              }
-            }, 2000);
-
-          } catch (e) {
-            console.log("❌ AUTO-RECOVERY ERROR:", e.message);
+          runtime.loggedOutRetries ??= 0;
+          if (runtime.loggedOutRetries < 1 && !runtime.reconnectTimer) {
+            runtime.loggedOutRetries++;
+            console.log("🔄 Trying one safe reconnect in 10 seconds...");
+            runtime.reconnectTimer = setTimeout(() => {
+              runtime.reconnectTimer = null;
+              void startBot(sessionId, authDir, sessionJid);
+            }, 10000);
+          } else {
+            console.log("⚠️ Re-link with WhatsApp QR may be required.");
           }
-
           return;
         }
 
