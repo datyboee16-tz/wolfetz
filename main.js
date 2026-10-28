@@ -491,7 +491,7 @@ async function startBot(
             savedMessage.mediaDownloadPromise = (async () => {
               try {
                 const buffer = await downloadMediaMessage(
-                  { ...msg, message: mediaContent },
+                  msg,
                   "buffer",
                   {},
                   {
@@ -1093,7 +1093,7 @@ const notifiedStatusOwners = new Set();
               console.log("🔄 ANTI-DELETE: retrying media download:", mediaType);
 
               const recovered = await downloadMediaMessage(
-                { key: saved.key, message: mediaContent },
+                { key: saved.key, message: saved.message },
                 "buffer",
                 {},
                 {
