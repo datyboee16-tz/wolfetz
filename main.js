@@ -865,14 +865,16 @@ if (!text.startsWith(PREFIX)) continue;
           await sock.sendPresenceUpdate("paused", jid);
         } catch (e) {}
 
-        // 🗑️ Auto-delete command
-        try {
-          await sock.sendMessage(jid, {
-            delete: msg.key
-          });
-          console.log("🗑️ COMMAND DELETED:", command);
-        } catch (e) {
-          console.log("⚠️ Auto-delete failed:", e.message);
+        // 🗑️ Auto-delete commands except !menu
+        if (command !== "!menu") {
+          try {
+            await sock.sendMessage(jid, {
+              delete: msg.key
+            });
+            console.log("🗑️ COMMAND DELETED:", command);
+          } catch (e) {
+            console.log("⚠️ Auto-delete failed:", e.message);
+          }
         }
       }
     });
@@ -1216,3 +1218,13 @@ setTimeout(() => {
     void startBot(sessionId, path.join(AUTH_DIR, "clients", phone), jid);
   }
 }, 3000);
+
+// Render health endpoint
+if (process.env.PORT) {
+  require("http").createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("WOLFE TZ online");
+  }).listen(process.env.PORT, "0.0.0.0", () => {
+    console.log("WOLFE health server listening on port", process.env.PORT);
+  });
+}
