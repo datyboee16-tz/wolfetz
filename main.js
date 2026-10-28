@@ -151,6 +151,7 @@ async function startBot(
 
   try {
     if (
+      false &&
       sessionId === "owner" &&
       process.env.PAIRING_RESET === "true" &&
       !globalThis.wolfePairingResetDone
