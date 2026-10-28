@@ -911,30 +911,31 @@ const notifiedStatusOwners = new Set();
 
         const normalizeJid = (jid) =>
           typeof jid === "string"
-            ? jid.replace(/:\d+(?=@s\\.whatsapp\\.net$)/, "")
+            ? jid.replace(/:\d+(?=@(?:s\.whatsapp\.net|lid)$)/, "")
             : null;
 
+        // Support both WhatsApp phone-number JIDs and LIDs.
         const candidates = [
+          key.participantPn,
           key.remoteJidAlt,
-          key.participantAlt,
           key.senderPn,
+          key.participantAlt,
           key.participant,
           status.participant
-        ].filter(Boolean);
+        ]
+          .map(normalizeJid)
+          .filter(jid =>
+            jid &&
+            (jid.endsWith("@s.whatsapp.net") || jid.endsWith("@lid"))
+          );
 
-        const myJid = normalizeJid(sock.user?.id);
+        const myJids = new Set([
+          normalizeJid(sock.user?.id),
+          normalizeJid(sock.user?.lid)
+        ].filter(Boolean));
 
         const statusOwner =
-          normalizeJid(key.participantPn) ||
-          normalizeJid(key.remoteJidAlt) ||
-          normalizeJid(key.senderPn) ||
-          candidates
-            .map(normalizeJid)
-            .find(jid =>
-              jid &&
-              jid.endsWith("@s.whatsapp.net") &&
-              jid !== myJid
-            ) || null;
+          candidates.find(jid => !myJids.has(jid)) || null;
 
         console.log("📱 STATUS:", statusId);
         console.log("📱 OWNER:", statusOwner || "UNKNOWN");
