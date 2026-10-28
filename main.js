@@ -245,6 +245,9 @@ async function startBot(
             if (state.creds.registered) return;
 
             console.log(`📱 CLIENT PAIRING REQUEST [${phone}], attempt ${attempt}`);
+            const end = Date.now() + 15000;
+            while (sock.ws?.readyState !== 1 && Date.now() < end) await new Promise(r => setTimeout(r, 500));
+            if (sock.ws?.readyState !== 1) throw new Error("WhatsApp socket not ready");
             const code = await sock.requestPairingCode(phone);
             console.log(`📱 CLIENT PAIRING CODE [${phone}]: ${code}`);
 
@@ -1171,7 +1174,7 @@ setTimeout(() => {
       continue;
     }
 
-    console.log(`🔄 Starting saved client session: ${phone}`);
+    console.log(`🔄 Inaanza muunganisho mpya safi: ${phone}`);
     void startBot(sessionId, path.join(AUTH_DIR, "clients", phone), jid);
   }
 }, 3000);
@@ -1184,4 +1187,18 @@ if (process.env.PORT) {
   }).listen(process.env.PORT, "0.0.0.0", () => {
     console.log("WOLFE health server listening on port", process.env.PORT);
   });
+}
+
+// --- WOLFE 401 FIX & SAFE RECONNECT ---
+if (typeof sock !== "undefined" && sock.ev) {
+    sock.ev.on("connection.update", (update) => {
+        const { connection, lastDisconnect } = update;
+        if (connection === "close") {
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            if (statusCode === 401) {
+                console.log("⚠️ Session imefutwa au 401 Unauthorized. Tafafadhali scan QR mpya.");
+                // Usiweke reconnect ya haraka kuzuia loop
+            }
+        }
+    });
 }
