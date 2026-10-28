@@ -234,53 +234,6 @@ async function startBot(
     }
 
 
-    // CLIENT PAIRING FIX: request code independently of connection.update.
-    if (sessionId !== "owner" && !state.creds.registered && !runtime.pairingRequested) {
-      runtime.pairingRequested = true;
-      const phone = sessionJid.replace("@s.whatsapp.net", "");
-
-      setTimeout(async () => {
-        for (let attempt = 1; attempt <= 4; attempt++) {
-          try {
-            if (state.creds.registered) return;
-
-            console.log(`📱 CLIENT PAIRING REQUEST [${phone}], attempt ${attempt}`);
-            const end = Date.now() + 15000;
-            while (sock.ws?.readyState !== 1 && Date.now() < end) await new Promise(r => setTimeout(r, 500));
-            if (sock.ws?.readyState !== 1) throw new Error("WhatsApp socket not ready");
-            const code = await sock.requestPairingCode(phone);
-            console.log(`📱 CLIENT PAIRING CODE [${phone}]: ${code}`);
-
-            let ownerSock = sessionSockets.get("owner");
-            for (let wait = 0; !ownerSock && wait < 10; wait++) {
-              await new Promise(resolve => setTimeout(resolve, 1000));
-              ownerSock = sessionSockets.get("owner");
-            }
-
-            if (!ownerSock) {
-              console.error("❌ PAIRING CODE GENERATED BUT OWNER SOCKET UNAVAILABLE");
-              return;
-            }
-
-            await ownerSock.sendMessage(OWNER_JID, {
-              text: `🐺 WOLFE TZ CLIENT SESSION\n\n📱 Number: ${phone}\n🔐 Pairing Code: ${code}\n\n👑 WhatsApp → Linked devices → Link with phone number`
-            });
-
-            console.log(`✅ CLIENT PAIRING CODE SENT TO OWNER: ${phone}`);
-            return;
-          } catch (err) {
-            console.error(`❌ CLIENT PAIRING ATTEMPT ${attempt} [${phone}]:`, err?.message || err);
-            if (attempt < 4) {
-              await new Promise(resolve => setTimeout(resolve, 5000));
-            }
-          }
-        }
-
-        runtime.pairingRequested = false;
-        console.error(`❌ CLIENT PAIRING FAILED AFTER 4 ATTEMPTS: ${phone}`);
-      }, 5000);
-    }
-
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
         console.log(sessionId === "owner"
