@@ -240,10 +240,19 @@ async function startBot(
       // Ignore events from an outdated socket after a newer one replaces it.
       if (sessionSockets.get(sessionId) !== sock) return;
       if (qr) {
-        console.log(sessionId === "owner"
-          ? "📱 WOLFE OWNER QR — Scan with WhatsApp:"
-          : `📱 CLIENT QR [${sessionJid}] — Scan with WhatsApp:`);
-        qrcode.generate(qr, { small: true });
+        // Print only the first QR per session; avoid repeated QR spam.
+        runtime.qrPrinted ??= false;
+        if (!runtime.qrPrinted) {
+          runtime.qrPrinted = true;
+          console.log(sessionId === "owner"
+            ? "📱 WOLFE OWNER QR — Scan with WhatsApp:"
+            : `📱 CLIENT QR [${sessionJid}] — Scan with WhatsApp:`);
+          qrcode.generate(qr, { small: true });
+        }
+      }
+
+      if (connection === "open") {
+        runtime.qrPrinted = false;
       }
 
       if (connection === "open") {
