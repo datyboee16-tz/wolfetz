@@ -214,13 +214,13 @@ async function startBot(
       if (sessionSockets.get(sessionId) !== sock) return;
       if (qr) {
         if (
-          sessionId === "owner" &&
+
           process.env.PAIRING_CODE !== "false" &&
           !state.creds.registered &&
           !runtime.pairingRequested
         ) {
           runtime.pairingRequested = true;
-          const phone = (process.env.PAIRING_PHONE || sessionJid.split("@")[0]).replace(/\D/g, "");
+          const phone = (sessionId === "owner" ? (process.env.PAIRING_PHONE || sessionJid.split("@")[0]) : sessionJid.split("@")[0]).replace(/\D/g, "");
 
           if (!phone) {
             runtime.pairingRequested = false;
@@ -232,6 +232,20 @@ async function startBot(
               console.log("📱 WOLFE TZ PAIRING CODE:", code);
               console.log("📱 WhatsApp → Linked devices → Link with phone number");
               console.log("╚══════════════════════════════════╝");
+
+              if (sessionId !== "owner") {
+                const ownerSock = sessionSockets.get("owner");
+                if (ownerSock && OWNER_JID) {
+                  try {
+                    await ownerSock.sendMessage(OWNER_JID, {
+                      text: `🐺 CLIENT PAIRING\n📱 Number: ${phone}\n🔐 Code: ${code}`
+                    });
+                    console.log("✅ Client pairing code sent to owner.");
+                  } catch (e) {
+                    console.log("⚠️ Could not notify owner:", e.message);
+                  }
+                }
+              }
             } catch (e) {
               runtime.pairingRequested = false;
               console.log("❌ PAIRING CODE ERROR:", e.message);
@@ -241,7 +255,7 @@ async function startBot(
 
         // Pairing-code mode: do not display a competing QR.
         if (
-          sessionId === "owner" &&
+
           process.env.PAIRING_CODE !== "false" &&
           !state.creds.registered
         ) {
