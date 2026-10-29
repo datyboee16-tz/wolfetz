@@ -209,38 +209,36 @@ async function startBot(
 
     sock.ev.on("creds.update", saveCreds);
 
-    if (
-      sessionId === "owner" &&
-      process.env.PAIRING_CODE === "true" &&
-      !state.creds.registered &&
-      !runtime.pairingRequested
-    ) {
-      runtime.pairingRequested = true;
-      const phone = process.env.PAIRING_PHONE || sessionJid.split("@")[0];
-
-      if (!phone) {
-        runtime.pairingRequested = false;
-        console.log("❌ Owner phone number is missing");
-      } else {
-        setTimeout(async () => {
-          try {
-            const code = await sock.requestPairingCode(phone);
-            console.log("╔══════════════════════════════════╗");
-            console.log("📱 WOLFE TZ PAIRING CODE:", code);
-            console.log("📱 WhatsApp → Linked devices → Link with phone number");
-            console.log("╚══════════════════════════════════╝");
-          } catch (e) {
-            console.log("❌ PAIRING CODE ERROR:", e.message);
-          }
-        }, 3000);
-      }
-    }
-
-
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
       // Ignore events from an outdated socket after a newer one replaces it.
       if (sessionSockets.get(sessionId) !== sock) return;
       if (qr) {
+        if (
+          sessionId === "owner" &&
+          process.env.PAIRING_CODE !== "false" &&
+          !state.creds.registered &&
+          !runtime.pairingRequested
+        ) {
+          runtime.pairingRequested = true;
+          const phone = (process.env.PAIRING_PHONE || sessionJid.split("@")[0]).replace(/\\D/g, "");
+
+          if (!phone) {
+            runtime.pairingRequested = false;
+            console.log("❌ Owner phone number is missing");
+          } else {
+            try {
+              const code = await sock.requestPairingCode(phone);
+              console.log("╔══════════════════════════════════╗");
+              console.log("📱 WOLFE TZ PAIRING CODE:", code);
+              console.log("📱 WhatsApp → Linked devices → Link with phone number");
+              console.log("╚══════════════════════════════════╝");
+            } catch (e) {
+              runtime.pairingRequested = false;
+              console.log("❌ PAIRING CODE ERROR:", e.message);
+            }
+          }
+        }
+
         // Print each distinct QR so expired codes can be replaced.
         if (runtime.lastPrintedQr !== qr) {
           runtime.lastPrintedQr = qr;
