@@ -1,13 +1,5 @@
 {
   "owner": "255658178812@s.whatsapp.net",
   "requireApproval": true,
-  "clients": {
-    "255670177005@s.whatsapp.net": {
-      "approved": true,
-      "status": "online",
-      "createdAt": "2026-10-27T20:48:03.759Z",
-      "lastOffline": "2026-10-28T20:13:38.039Z",
-      "lastOnline": "2026-10-28T20:13:43.848Z"
-    }
-  }
+  "clients": {}
 }
