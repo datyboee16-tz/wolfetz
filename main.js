@@ -240,10 +240,9 @@ async function startBot(
       // Ignore events from an outdated socket after a newer one replaces it.
       if (sessionSockets.get(sessionId) !== sock) return;
       if (qr) {
-        // Print only the first QR per session; avoid repeated QR spam.
-        runtime.qrPrinted ??= false;
-        if (!runtime.qrPrinted) {
-          runtime.qrPrinted = true;
+        // Print each distinct QR so expired codes can be replaced.
+        if (runtime.lastPrintedQr !== qr) {
+          runtime.lastPrintedQr = qr;
           console.log(sessionId === "owner"
             ? "📱 WOLFE OWNER QR — Scan with WhatsApp:"
             : `📱 CLIENT QR [${sessionJid}] — Scan with WhatsApp:`);
