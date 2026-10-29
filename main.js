@@ -105,10 +105,12 @@ const OWNER_MENU = `
 ┃
 ┃  ◈ 𝐂𝐋𝐈𝐄𝐍𝐓 𝐌𝐀𝐍𝐀𝐆𝐄𝐌𝐄𝐍𝐓
 ┃
+┃  ➕ !addclient 255XXXXXXXXX
+┃  ➖ !removeclient 255XXXXXXXXX
 ┃  👥 !clients
 ┃  🟢 !activeclients
 ┃  👑 OWNER ACCESS ONLY
-┃  👤 CLIENT LIMIT • 5
+┃  ♾️ CLIENT LIMIT • UNLIMITED
 ┃
 ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
 ┃
