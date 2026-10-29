@@ -239,6 +239,15 @@ async function startBot(
           }
         }
 
+        // Pairing-code mode: do not display a competing QR.
+        if (
+          sessionId === "owner" &&
+          process.env.PAIRING_CODE !== "false" &&
+          !state.creds.registered
+        ) {
+          return;
+        }
+
         // Print each distinct QR so expired codes can be replaced.
         if (runtime.lastPrintedQr !== qr) {
           runtime.lastPrintedQr = qr;
