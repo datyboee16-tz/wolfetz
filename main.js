@@ -274,6 +274,7 @@ async function startBot(
 
       if (connection === "open") {
         runtime.qrPrinted = false;
+        runtime.reconnectAttempts = 0;
       }
 
       if (connection === "open") {
@@ -357,12 +358,20 @@ async function startBot(
         }
 
         if (!runtime.reconnectTimer) {
-          console.log("🔄 Reconnecting in 5 seconds...");
+          runtime.reconnectAttempts = (runtime.reconnectAttempts || 0) + 1;
+          const delay = Math.min(
+            5000 * (2 ** Math.min(runtime.reconnectAttempts - 1, 4)),
+            60000
+          );
+
+          console.log(
+            `🔄 Reconnecting ${sessionId} in ${Math.round(delay / 1000)} seconds...`
+          );
 
           runtime.reconnectTimer = setTimeout(() => {
             runtime.reconnectTimer = null;
-            startBot(sessionId, authDir, sessionJid);
-          }, 5000);
+            void startBot(sessionId, authDir, sessionJid);
+          }, delay);
         }
       }
     });
