@@ -471,26 +471,40 @@ async function startBot(
           msg.message.videoMessage?.caption ||
           "";
 
-        // ⌨️ Typing only for incoming text; stop after 60 seconds.
+        // ⌨️ Keep typing active for up to 60 seconds on incoming text.
         if (text && !msg.key?.fromMe && jid !== "status@broadcast") {
           try {
-            await sock.sendPresenceUpdate("composing", jid);
-
             if (!globalThis.wolfeTypingTimers) {
               globalThis.wolfeTypingTimers = new Map();
             }
 
             const typingKey = `${sessionId}:${jid}`;
-            clearTimeout(globalThis.wolfeTypingTimers.get(typingKey));
+            const previous = globalThis.wolfeTypingTimers.get(typingKey);
 
-            const typingTimer = setTimeout(async () => {
+            if (previous) {
+              clearInterval(previous.interval);
+              clearTimeout(previous.timeout);
+            }
+
+            await sock.sendPresenceUpdate("composing", jid);
+
+            const interval = setInterval(async () => {
+              try {
+                await sock.sendPresenceUpdate("composing", jid);
+              } catch (e) {
+                console.log("⚠️ TYPING REFRESH ERROR:", e.message);
+              }
+            }, 10000);
+
+            const timeout = setTimeout(async () => {
+              clearInterval(interval);
               try {
                 await sock.sendPresenceUpdate("paused", jid);
               } catch (e) {}
               globalThis.wolfeTypingTimers.delete(typingKey);
             }, 60000);
 
-            globalThis.wolfeTypingTimers.set(typingKey, typingTimer);
+            globalThis.wolfeTypingTimers.set(typingKey, { interval, timeout });
           } catch (e) {
             console.log("⚠️ TYPING ERROR:", e.message);
           }
