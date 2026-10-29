@@ -216,10 +216,11 @@ async function startBot(
       !runtime.pairingRequested
     ) {
       runtime.pairingRequested = true;
-      const phone = process.env.PAIRING_PHONE;
+      const phone = process.env.PAIRING_PHONE || sessionJid.split("@")[0];
 
       if (!phone) {
-        console.log("❌ PAIRING_PHONE is missing");
+        runtime.pairingRequested = false;
+        console.log("❌ Owner phone number is missing");
       } else {
         setTimeout(async () => {
           try {
