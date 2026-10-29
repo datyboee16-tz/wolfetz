@@ -220,7 +220,7 @@ async function startBot(
           !runtime.pairingRequested
         ) {
           runtime.pairingRequested = true;
-          const phone = (process.env.PAIRING_PHONE || sessionJid.split("@")[0]).replace(/\\D/g, "");
+          const phone = (process.env.PAIRING_PHONE || sessionJid.split("@")[0]).replace(/\D/g, "");
 
           if (!phone) {
             runtime.pairingRequested = false;
