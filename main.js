@@ -147,6 +147,7 @@ async function startBot(
 
   if (runtime.stopping || runtime.starting) return;
   runtime.starting = true;
+  if (sessionId === "owner") ownerQrCode = null;
 
   const messageStore = new Map();
     let mediaCacheBytes = 0;
@@ -269,15 +270,20 @@ async function startBot(
         // Print each distinct QR so expired codes can be replaced.
         if (runtime.lastPrintedQr !== qr) {
           runtime.lastPrintedQr = qr;
-          console.log(sessionId === "owner"
-            ? "📱 WOLFE OWNER QR — Scan with WhatsApp:"
-            : `📱 CLIENT QR [${sessionJid}] — Scan with WhatsApp:`);
-          qrcode.generate(qr, { small: true });
+
+          if (sessionId === "owner") {
+            console.log("📱 Fresh WOLFE OWNER QR available at /owner-qr");
+          } else {
+            console.log(`📱 CLIENT QR [${sessionJid}] — Scan with WhatsApp:`);
+            qrcode.generate(qr, { small: true });
+          }
         }
       }
 
       if (connection === "open") {
+        if (sessionId === "owner") ownerQrCode = null;
         runtime.qrPrinted = false;
+        runtime.lastPrintedQr = null;
         runtime.reconnectAttempts = 0;
       }
 
@@ -303,6 +309,10 @@ async function startBot(
 
       if (connection === "close") {
         runtime.starting = false;
+        if (sessionId === "owner") {
+          ownerQrCode = null;
+          runtime.lastPrintedQr = null;
+        }
 
         if (sessionSockets.get(sessionId) === sock) {
           sessionSockets.delete(sessionId);
@@ -363,10 +373,12 @@ async function startBot(
 
         if (!runtime.reconnectTimer) {
           runtime.reconnectAttempts = (runtime.reconnectAttempts || 0) + 1;
-          const delay = Math.min(
-            5000 * (2 ** Math.min(runtime.reconnectAttempts - 1, 4)),
-            60000
-          );
+          const delay = sessionId === "owner"
+            ? 10000
+            : Math.min(
+                5000 * (2 ** Math.min(runtime.reconnectAttempts - 1, 4)),
+                60000
+              );
 
           console.log(
             `🔄 Reconnecting ${sessionId} in ${Math.round(delay / 1000)} seconds...`
@@ -1220,7 +1232,7 @@ if (process.env.PORT) {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         return res.end(
           '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">' +
-          '<title>WOLFE TZ Owner QR</title></head>' +
+          '<title>WOLFE TZ Owner QR</title><meta http-equiv="refresh" content="15"></head>' +
           '<body style="font-family:Arial;text-align:center;padding:24px;background:#f5f5f5">' +
           '<h2>🐺 WOLFE TZ — Owner QR</h2>' +
           '<p>WhatsApp → Linked devices → Link a device</p>' +
