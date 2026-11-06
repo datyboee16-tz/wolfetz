@@ -18,7 +18,6 @@ const OWNER_JID = "255658178812@s.whatsapp.net";
 const CLIENT_LIMIT = Infinity;
 const sessionRuntime = new Map();
 const sessionSockets = new Map();
-const aiHumanPause = new Map();
 
 const CLIENTS_DIR = path.join(__dirname, "clients");
 const CLIENT_CONFIG = path.join(CLIENTS_DIR, "config.json");
@@ -498,11 +497,6 @@ async function startBot(
 
             messageStore.delete(firstKey);
           }
-        }
-
-        if (msg.key?.fromMe && jid) {
-          aiHumanPause.set(jid, Date.now() + 120000);
-          console.log("⏸️ AI HUMAN PAUSE:", jid, "120s");
         }
 
         const text =
