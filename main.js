@@ -8,6 +8,7 @@ const {
 const P = require("pino");
 const https = require("https");
 const qrcode = require("qrcode-terminal");
+const QRCode = require("qrcode");
 const fs = require("fs");
 const path = require("path");
 
@@ -18,6 +19,7 @@ const OWNER_JID = "255658178812@s.whatsapp.net";
 const CLIENT_LIMIT = Infinity;
 const sessionRuntime = new Map();
 const sessionSockets = new Map();
+let ownerQrCode = null;
 
 const CLIENTS_DIR = path.join(__dirname, "clients");
 const CLIENT_CONFIG = path.join(CLIENTS_DIR, "config.json");
@@ -212,8 +214,10 @@ async function startBot(
       // Ignore events from an outdated socket after a newer one replaces it.
       if (sessionSockets.get(sessionId) !== sock) return;
       if (qr) {
+        if (sessionId === "owner") ownerQrCode = qr;
         if (
 
+          sessionId !== "owner" &&
           process.env.PAIRING_CODE !== "false" &&
           !state.creds.registered &&
           !runtime.pairingRequested
@@ -255,6 +259,7 @@ async function startBot(
         // Pairing-code mode: do not display a competing QR.
         if (
 
+          sessionId !== "owner" &&
           process.env.PAIRING_CODE !== "false" &&
           !state.creds.registered
         ) {
@@ -1188,13 +1193,60 @@ setTimeout(() => {
   }
 }, 3000);
 
-// Render health endpoint
+// WOLFE TZ health + owner QR browser endpoint
 if (process.env.PORT) {
-  require("http").createServer((req, res) => {
+  require("http").createServer(async (req, res) => {
+    const route = (req.url || "/").split("?")[0];
+
+    if (route === "/owner-qr") {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+
+      if (!ownerQrCode) {
+        res.writeHead(503, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(
+          '<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1">' +
+          '<meta http-equiv="refresh" content="5"><body style="font-family:Arial;text-align:center;padding:40px">' +
+          '<h2>WOLFE TZ Owner QR</h2><p>Waiting for WhatsApp QR... This page refreshes automatically.</p></body></html>'
+        );
+      }
+
+      try {
+        const image = await QRCode.toDataURL(ownerQrCode, {
+          width: 360,
+          margin: 2,
+          errorCorrectionLevel: "M"
+        });
+
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(
+          '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">' +
+          '<title>WOLFE TZ Owner QR</title></head>' +
+          '<body style="font-family:Arial;text-align:center;padding:24px;background:#f5f5f5">' +
+          '<h2>🐺 WOLFE TZ — Owner QR</h2>' +
+          '<p>WhatsApp → Linked devices → Link a device</p>' +
+          '<img alt="WhatsApp Owner QR" src="' + image + '" style="width:100%;max-width:360px;background:white;padding:12px;border-radius:12px">' +
+          '<p>Keep this QR private. Refresh if it expires.</p></body></html>'
+        );
+      } catch (e) {
+        res.writeHead(500, { "Content-Type": "text/plain" });
+        return res.end("QR generation failed");
+      }
+    }
+
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end("WOLFE TZ online");
   }).listen(process.env.PORT, "0.0.0.0", () => {
     console.log("WOLFE health server listening on port", process.env.PORT);
+
+    const host = process.env.RAILWAY_PUBLIC_DOMAIN ||
+      process.env.RAILWAY_STATIC_URL || process.env.BASE_URL;
+
+    if (host) {
+      const base = /^https?:\/\//i.test(host) ? host : "https://" + host;
+      console.log("👑 WOLFE OWNER QR LINK:", base.replace(/\/$/, "") + "/owner-qr");
+    } else {
+      console.log("⚠️ Set BASE_URL to your public Railway domain to print the QR link.");
+    }
   });
 }
 
