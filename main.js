@@ -996,6 +996,23 @@ const notifiedStatusOwners = new Set();
 
         if (!saved) {
           console.log("⚠️ Original message not found:", deletedKey.id);
+
+          const fallbackRecipient = String(
+            sessionId === "owner"
+              ? OWNER_JID
+              : (sessionJid || sock.user?.id || "")
+          ).replace(/:\\d+(?=@s\\.whatsapp\\.net$)/, "");
+
+          if (fallbackRecipient) {
+            try {
+              await sock.sendMessage(fallbackRecipient, {
+                text: "🗑️ WOLFE DELETED MESSAGE\\n⚠️ Original content was not cached, so it cannot be restored."
+              });
+              console.log("⚡ ANTI-DELETE FALLBACK NOTICE SENT");
+            } catch (err) {
+              console.log("❌ ANTI-DELETE FALLBACK ERROR:", err.message);
+            }
+          }
           continue;
         }
 
@@ -1047,10 +1064,6 @@ const notifiedStatusOwners = new Set();
             continue;
           }
 
-          if (saved.mediaDownloadPromise) {
-            await saved.mediaDownloadPromise;
-          }
-
           let mediaBuffer = saved.mediaBuffer;
           let mediaType = saved.mediaType;
           let mediaContent = saved.message;
@@ -1077,6 +1090,28 @@ const notifiedStatusOwners = new Set();
               mediaContent.documentWithCaptionMessage?.message;
           }
 
+          const mentionText =
+            "🗑️ @" + phone +
+            " (" + displayName + ") deleted message\\n" +
+            "💬 " + (original || (mediaType ? "[Deleted media]" : "[MEDIA NOT CACHED]"));
+
+          const mentionOptions = {
+            text: mentionText,
+            mentions: mentionJid ? [mentionJid] : []
+          };
+
+          // Send the deletion notice FIRST. Never wait for media download.
+          await sock.sendMessage(recipientJid, mentionOptions);
+          console.log("⚡ ANTI-DELETE INSTANT NOTICE SENT");
+
+          // Restore media separately after the instant text notice.
+          if (saved.mediaDownloadPromise) {
+            await saved.mediaDownloadPromise;
+          }
+
+          mediaBuffer = saved.mediaBuffer || mediaBuffer;
+          mediaType = saved.mediaType || mediaType;
+
           if (!Buffer.isBuffer(mediaBuffer) && mediaType) {
             try {
               console.log("🔄 ANTI-DELETE: retrying media download:", mediaType);
@@ -1093,59 +1128,41 @@ const notifiedStatusOwners = new Set();
 
               if (Buffer.isBuffer(recovered)) {
                 mediaBuffer = recovered;
-                saved.mediaBuffer = recovered;
-                saved.mediaType = mediaType;
                 console.log("✅ ANTI-DELETE: media recovered:", mediaType, recovered.length);
               }
             } catch (err) {
               console.log("❌ ANTI-DELETE MEDIA RETRY FAILED:", err.message);
             }
           }
-          const mentionText =
-            "🗑️ @" + phone +
-            " (" + displayName + ") deleted message\n" +
-            "💬 " + (original || (mediaType ? "[Deleted media]" : "[MEDIA NOT CACHED]"));
 
-          const mentionOptions = {
-            text: mentionText,
-            mentions: mentionJid ? [mentionJid] : []
-          };
-
-          if (!Buffer.isBuffer(mediaBuffer) || !mediaType) {
-            await sock.sendMessage(recipientJid, mentionOptions);
-          } else if (mediaType === "imageMessage") {
+          if (Buffer.isBuffer(mediaBuffer) && mediaType === "imageMessage") {
             await sock.sendMessage(recipientJid, {
               image: mediaBuffer,
-              caption: mentionText,
-              mentions: mentionJid ? [mentionJid] : []
+              caption: "📎 Restored deleted image"
             });
-          } else if (mediaType === "videoMessage") {
+          } else if (Buffer.isBuffer(mediaBuffer) && mediaType === "videoMessage") {
             await sock.sendMessage(recipientJid, {
               video: mediaBuffer,
-              caption: mentionText,
-              mentions: mentionJid ? [mentionJid] : []
+              caption: "📎 Restored deleted video"
             });
-          } else if (mediaType === "audioMessage") {
-            await sock.sendMessage(recipientJid, mentionOptions);
+          } else if (Buffer.isBuffer(mediaBuffer) && mediaType === "audioMessage") {
             await sock.sendMessage(recipientJid, {
               audio: mediaBuffer,
               mimetype: saved.mediaMessage?.mimetype || "audio/ogg; codecs=opus",
               ptt: Boolean(saved.mediaMessage?.ptt)
             });
-          } else if (mediaType === "documentMessage") {
+          } else if (Buffer.isBuffer(mediaBuffer) && mediaType === "documentMessage") {
             await sock.sendMessage(recipientJid, {
               document: mediaBuffer,
               mimetype: saved.mediaMessage?.mimetype || "application/octet-stream",
               fileName: saved.mediaMessage?.fileName || "restored-file",
-              caption: mentionText
+              caption: "📎 Restored deleted document"
             });
-          } else if (mediaType === "stickerMessage") {
-            await sock.sendMessage(recipientJid, mentionOptions);
-            await sock.sendMessage(recipientJid, { sticker: mediaBuffer });
-          } else {
-            await sock.sendMessage(recipientJid, mentionOptions);
+          } else if (Buffer.isBuffer(mediaBuffer) && mediaType === "stickerMessage") {
+            await sock.sendMessage(recipientJid, {
+              sticker: mediaBuffer
+            });
           }
-
           console.log("✅ ANTI-DELETE NOTICE SENT");
           console.log("👤 NAME:", displayName);
           console.log("📌 SESSION:", sessionId);
