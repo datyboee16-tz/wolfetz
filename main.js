@@ -967,238 +967,180 @@ const notifiedStatusOwners = new Set();
     });
 
     sock.ev.on("messages.update", async (updates) => {
-      for (const item of updates) {
-        const key = item.key;
-        const update = item.update || {};
+  for (const item of updates) {
+    const key = item.key || {};
+    const update = item.update || {};
 
-        // Ignore WhatsApp Status updates — they are NOT deleted messages
-        if (key?.remoteJid === "status@broadcast") continue;
+    if (key.remoteJid === "status@broadcast") continue;
+    if (!key.id || update.messageStubType !== 1) continue;
 
-        if (!key?.id) continue;
+    const deletedKey = update.key || key;
+    const deletedId = deletedKey.id || key.id;
+    const deletedChat = deletedKey.remoteJid || key.remoteJid || "";
 
-        // WhatsApp/Baileys delete event observed on this connection
-        if (update.messageStubType !== 1) continue;
+    console.log("🛡️ DELETE DETECTED:", deletedId, "CHAT:", deletedChat);
 
-        const deletedKey = update.key || key;
+    const saved =
+      messageStore.get(`${deletedChat}:${deletedId}`) ||
+      messageStore.get(`${key.remoteJid || ""}:${deletedId}`) ||
+      [...messageStore.values()].find(entry => entry.key?.id === deletedId);
 
-        console.log("🛡️ DELETE DETECTED:", deletedKey.id);
+    const recipientJid = String(
+      sessionId === "owner"
+        ? OWNER_JID
+        : (sessionJid || sock.user?.id || "")
+    ).replace(/:\d+(?=@s\.whatsapp\.net$)/, "");
 
-        // Try original key first, then delete-event key
-        const deletedChatJid = deletedKey.remoteJid || key.remoteJid || "";
-        const saved =
-          messageStore.get(`${deletedChatJid}:${deletedKey.id}`) ||
-          messageStore.get(`${deletedChatJid}:${key.id}`) ||
-          [...messageStore.values()].find(
-            entry => entry.key?.id === deletedKey.id
-          );
+    if (!recipientJid) {
+      console.log("❌ ANTI-DELETE: recipient JID missing");
+      continue;
+    }
 
-        if (!saved) {
-          console.log("⚠️ Original message not found:", deletedKey.id);
-
-          const fallbackRecipient = String(
-            sessionId === "owner"
-              ? OWNER_JID
-              : (sessionJid || sock.user?.id || "")
-          ).replace(/:\\d+(?=@s\\.whatsapp\\.net$)/, "");
-
-          if (fallbackRecipient) {
-            try {
-              await sock.sendMessage(fallbackRecipient, {
-                text: "🗑️ WOLFE DELETED MESSAGE\\n⚠️ Original content was not cached, so it cannot be restored."
-              });
-              console.log("⚡ ANTI-DELETE FALLBACK NOTICE SENT");
-            } catch (err) {
-              console.log("❌ ANTI-DELETE FALLBACK ERROR:", err.message);
-            }
-          }
-          continue;
-        }
-
-        const recipientJid = String(
-          sessionId === "owner"
-            ? OWNER_JID
-            : (sessionJid || sock.user?.id || "")
-        ).replace(/:\d+(?=@s\.whatsapp\.net$)/, "");
-
-        // Unwrap WhatsApp message wrappers before extracting content.
-        let restoredContent = saved.message;
-
-        while (restoredContent && typeof restoredContent === "object") {
-          const wrapped =
-            restoredContent.ephemeralMessage?.message ||
-            restoredContent.viewOnceMessage?.message ||
-            restoredContent.viewOnceMessageV2?.message ||
-            restoredContent.viewOnceMessageV2Extension?.message ||
-            restoredContent.documentWithCaptionMessage?.message;
-
-          if (!wrapped) break;
-          restoredContent = wrapped;
-        }
-
-        const original =
-          restoredContent?.conversation ||
-          restoredContent?.extendedTextMessage?.text ||
-          restoredContent?.imageMessage?.caption ||
-          restoredContent?.videoMessage?.caption ||
-          restoredContent?.documentMessage?.caption ||
-          restoredContent?.buttonsResponseMessage?.selectedDisplayText ||
-          restoredContent?.listResponseMessage?.title ||
-          restoredContent?.templateButtonReplyMessage?.selectedDisplayText ||
-          "";
-
-        const senderJid =
-          saved.senderPn ||
-          saved.participantPn ||
-          saved.key?.senderPn ||
-          saved.key?.participantPn ||
-          saved.key?.participant ||
-          (saved.jid?.endsWith("@s.whatsapp.net") ? saved.jid : "") ||
-          deletedKey.senderPn ||
-          key.senderPn ||
-          deletedKey.participant ||
-          key.participant ||
-          "";
-
-        const cleanJid = String(senderJid)
-          .replace(/:\\d+(?=@s\\.whatsapp\\.net$)/, "");
-
-        const phone = cleanJid
-          .replace("@s.whatsapp.net", "")
-          .replace(/\D/g, "");
-
-        const displayName =
-          String(saved.senderName || saved.pushName || "User")
-            .replace(/^@+/, "")
-            .replace(/\s+/g, " ")
-            .trim() || "User";
-
-        const mentionJid =
-          phone ? phone + "@s.whatsapp.net" : cleanJid;
-
-        try {
-          if (!recipientJid) {
-            console.log("⚠️ ANTI-DELETE: recipient JID missing");
-            continue;
-          }
-
-          let mediaBuffer = saved.mediaBuffer;
-          let mediaType = saved.mediaType;
-          let mediaContent = saved.message;
-
-          while (mediaContent && typeof mediaContent === "object") {
-            mediaType = [
-              "imageMessage",
-              "videoMessage",
-              "audioMessage",
-              "documentMessage",
-              "stickerMessage"
-            ].find(type => mediaContent[type]) || null;
-
-            if (mediaType) {
-              saved.mediaMessage = mediaContent[mediaType];
-              break;
-            }
-
-            mediaContent =
-              mediaContent.ephemeralMessage?.message ||
-              mediaContent.viewOnceMessage?.message ||
-              mediaContent.viewOnceMessageV2?.message ||
-              mediaContent.viewOnceMessageV2Extension?.message ||
-              mediaContent.documentWithCaptionMessage?.message;
-          }
-
-          const mentionText =
-            "🗑️ @" + phone +
-            " (" + displayName + ") deleted message\\n" +
-            "💬 " + (original || (mediaType ? "[Deleted media]" : "[MEDIA NOT CACHED]"));
-
-          const mentionOptions = {
-            text: mentionText,
-            mentions: mentionJid ? [mentionJid] : []
-          };
-
-          // Send the deletion notice FIRST. Never wait for media download.
-          await sock.sendMessage(recipientJid, mentionOptions);
-          console.log("⚡ ANTI-DELETE INSTANT NOTICE SENT");
-
-          // Restore media separately after the instant text notice.
-          if (saved.mediaDownloadPromise) {
-            await saved.mediaDownloadPromise;
-          }
-
-          mediaBuffer = saved.mediaBuffer || mediaBuffer;
-          mediaType = saved.mediaType || mediaType;
-
-          if (!Buffer.isBuffer(mediaBuffer) && mediaType) {
-            try {
-              console.log("🔄 ANTI-DELETE: retrying media download:", mediaType);
-
-              const recovered = await downloadMediaMessage(
-                { key: saved.key, message: saved.message },
-                "buffer",
-                {},
-                {
-                  logger: P({ level: "silent" }),
-                  reuploadRequest: sock.updateMediaMessage
-                }
-              );
-
-              if (Buffer.isBuffer(recovered)) {
-                mediaBuffer = recovered;
-                console.log("✅ ANTI-DELETE: media recovered:", mediaType, recovered.length);
-              }
-            } catch (err) {
-              console.log("❌ ANTI-DELETE MEDIA RETRY FAILED:", err.message);
-            }
-          }
-
-          if (Buffer.isBuffer(mediaBuffer) && mediaType === "imageMessage") {
-            await sock.sendMessage(recipientJid, {
-              image: mediaBuffer,
-              caption: "📎 Restored deleted image"
-            });
-          } else if (Buffer.isBuffer(mediaBuffer) && mediaType === "videoMessage") {
-            await sock.sendMessage(recipientJid, {
-              video: mediaBuffer,
-              caption: "📎 Restored deleted video"
-            });
-          } else if (Buffer.isBuffer(mediaBuffer) && mediaType === "audioMessage") {
-            await sock.sendMessage(recipientJid, {
-              audio: mediaBuffer,
-              mimetype: saved.mediaMessage?.mimetype || "audio/ogg; codecs=opus",
-              ptt: Boolean(saved.mediaMessage?.ptt)
-            });
-          } else if (Buffer.isBuffer(mediaBuffer) && mediaType === "documentMessage") {
-            await sock.sendMessage(recipientJid, {
-              document: mediaBuffer,
-              mimetype: saved.mediaMessage?.mimetype || "application/octet-stream",
-              fileName: saved.mediaMessage?.fileName || "restored-file",
-              caption: "📎 Restored deleted document"
-            });
-          } else if (Buffer.isBuffer(mediaBuffer) && mediaType === "stickerMessage") {
-            await sock.sendMessage(recipientJid, {
-              sticker: mediaBuffer
-            });
-          }
-          console.log("✅ ANTI-DELETE NOTICE SENT");
-          console.log("👤 NAME:", displayName);
-          console.log("📌 SESSION:", sessionId);
-        } catch (e) {
-          console.log("❌ ANTI-DELETE ERROR:", e.message);
-        }
-
-        const savedCacheKey = `${saved.jid}:${saved.key.id}`;
-
-        if (saved.mediaBuffer) {
-          mediaCacheBytes = Math.max(
-            0,
-            mediaCacheBytes - saved.mediaBuffer.length
-          );
-        }
-
-        messageStore.delete(savedCacheKey);
+    if (!saved) {
+      console.log("⚠️ ANTI-DELETE: original message not found:", deletedId);
+      try {
+        await sock.sendMessage(recipientJid, {
+          text: "🗑️ WOLFE — Ujumbe umefutwa, lakini haukuwa kwenye cache."
+        });
+      } catch (err) {
+        console.log("❌ ANTI-DELETE NOTICE FAILED:", err.message);
       }
-    });
+      continue;
+    }
+
+    // Fungua wrappers za WhatsApp kama ephemeral/view-once.
+    let content = saved.message;
+    while (content && typeof content === "object") {
+      const nested =
+        content.ephemeralMessage?.message ||
+        content.viewOnceMessage?.message ||
+        content.viewOnceMessageV2?.message ||
+        content.viewOnceMessageV2Extension?.message ||
+        content.documentWithCaptionMessage?.message;
+
+      if (!nested) break;
+      content = nested;
+    }
+
+    const original =
+      content?.conversation ||
+      content?.extendedTextMessage?.text ||
+      content?.imageMessage?.caption ||
+      content?.videoMessage?.caption ||
+      content?.documentMessage?.caption ||
+      content?.buttonsResponseMessage?.selectedDisplayText ||
+      content?.listResponseMessage?.title ||
+      content?.templateButtonReplyMessage?.selectedDisplayText ||
+      saved.text ||
+      "";
+
+    const mediaTypes = [
+      "imageMessage", "videoMessage", "audioMessage",
+      "documentMessage", "stickerMessage"
+    ];
+
+    const mediaType =
+      saved.mediaType ||
+      mediaTypes.find(type => content?.[type]) ||
+      null;
+
+    const mediaMessage =
+      saved.mediaMessage ||
+      (mediaType ? content?.[mediaType] : null);
+
+    const senderJid = String(
+      saved.senderPn ||
+      saved.participantPn ||
+      saved.key?.senderPn ||
+      saved.key?.participantPn ||
+      saved.key?.participant ||
+      deletedKey.senderPn ||
+      deletedKey.participant ||
+      ""
+    ).replace(/:\d+(?=@s\.whatsapp\.net$)/, "");
+
+    const phone = senderJid
+      .replace("@s.whatsapp.net", "")
+      .replace(/\D/g, "");
+
+    const displayName = String(saved.senderName || "WhatsApp user")
+      .replace(/^@+/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const notice =
+      "🗑️ WOLFE ANTI-DELETE\n" +
+      "👤 Sender: " + displayName + "\n" +
+      (phone ? "📱 Number: " + phone + "\n" : "") +
+      "💬 Original message:\n" +
+      (original || (mediaType ? "[Media message]" : "[No text content]"));
+
+    try {
+      await sock.sendMessage(recipientJid, { text: notice });
+      console.log("✅ ANTI-DELETE TEXT SENT:", deletedId);
+
+      // Subiri download iliyokuwa imeanza wakati ujumbe unapokelewa.
+      if (saved.mediaDownloadPromise) {
+        await saved.mediaDownloadPromise;
+      }
+
+      let buffer = saved.mediaBuffer;
+
+      // Jaribu tena kama buffer haikuhifadhiwa.
+      if (!Buffer.isBuffer(buffer) && mediaType) {
+        try {
+          buffer = await downloadMediaMessage(
+            { key: saved.key, message: saved.message },
+            "buffer",
+            {},
+            {
+              logger: P({ level: "silent" }),
+              reuploadRequest: sock.updateMediaMessage
+            }
+          );
+        } catch (err) {
+          console.log("❌ MEDIA RECOVERY FAILED:", err.message);
+        }
+      }
+
+      if (Buffer.isBuffer(buffer) && mediaType === "imageMessage") {
+        await sock.sendMessage(recipientJid, {
+          image: buffer,
+          caption: mediaMessage?.caption || "📎 Restored deleted image"
+        });
+      } else if (Buffer.isBuffer(buffer) && mediaType === "videoMessage") {
+        await sock.sendMessage(recipientJid, {
+          video: buffer,
+          caption: mediaMessage?.caption || "📎 Restored deleted video"
+        });
+      } else if (Buffer.isBuffer(buffer) && mediaType === "audioMessage") {
+        await sock.sendMessage(recipientJid, {
+          audio: buffer,
+          mimetype: mediaMessage?.mimetype || "audio/ogg; codecs=opus",
+          ptt: Boolean(mediaMessage?.ptt)
+        });
+      } else if (Buffer.isBuffer(buffer) && mediaType === "documentMessage") {
+        await sock.sendMessage(recipientJid, {
+          document: buffer,
+          mimetype: mediaMessage?.mimetype || "application/octet-stream",
+          fileName: mediaMessage?.fileName || "restored-file",
+          caption: mediaMessage?.caption || "📎 Restored deleted document"
+        });
+      } else if (Buffer.isBuffer(buffer) && mediaType === "stickerMessage") {
+        await sock.sendMessage(recipientJid, { sticker: buffer });
+      } else if (mediaType) {
+        console.log("⚠️ MEDIA NOT RESTORED:", mediaType, "buffer unavailable");
+      }
+
+      console.log("✅ ANTI-DELETE COMPLETE:", deletedId, "SESSION:", sessionId);
+    } catch (err) {
+      console.log("❌ ANTI-DELETE ERROR:", err.message);
+    }
+
+    // Cache inaachwa hadi itoke kwa limit ya kawaida ya messages 500.
+    // Hii inaruhusu retry ikiwa kutuma media kumeshindwa.
+  }
+});
 
     // 🛡️ ANTI-DELETE — TEXT + SENDER ID
 
