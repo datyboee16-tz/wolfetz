@@ -568,7 +568,7 @@ if (!text.startsWith(PREFIX)) continue;
         const command = parts[0].toLowerCase();
         const args = parts.slice(1).join(" ");
 
-        console.log("📩 COMMAND:", command);
+        console.log(`📩 COMMAND [SESSION=${sessionId}] [ACCOUNT=${sock.user?.id || "UNKNOWN"}]:`, command);
 
         // ❤️ Auto react disabled for incoming chat messages\n\n        // Typing is managed by the incoming-text handler.
 
