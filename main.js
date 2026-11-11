@@ -989,9 +989,7 @@ const notifiedStatusOwners = new Set();
           messageStore.get(`${deletedChatJid}:${deletedKey.id}`) ||
           messageStore.get(`${deletedChatJid}:${key.id}`) ||
           [...messageStore.values()].find(
-            entry =>
-              entry.key?.id === deletedKey.id &&
-              entry.jid === deletedChatJid
+            entry => entry.key?.id === deletedKey.id
           );
 
         if (!saved) {
@@ -1022,12 +1020,30 @@ const notifiedStatusOwners = new Set();
             : (sessionJid || sock.user?.id || "")
         ).replace(/:\d+(?=@s\.whatsapp\.net$)/, "");
 
+        // Unwrap WhatsApp message wrappers before extracting content.
+        let restoredContent = saved.message;
+
+        while (restoredContent && typeof restoredContent === "object") {
+          const wrapped =
+            restoredContent.ephemeralMessage?.message ||
+            restoredContent.viewOnceMessage?.message ||
+            restoredContent.viewOnceMessageV2?.message ||
+            restoredContent.viewOnceMessageV2Extension?.message ||
+            restoredContent.documentWithCaptionMessage?.message;
+
+          if (!wrapped) break;
+          restoredContent = wrapped;
+        }
+
         const original =
-          saved.message?.conversation ||
-          saved.message?.extendedTextMessage?.text ||
-          saved.message?.imageMessage?.caption ||
-          saved.message?.videoMessage?.caption ||
-          saved.message?.documentMessage?.caption ||
+          restoredContent?.conversation ||
+          restoredContent?.extendedTextMessage?.text ||
+          restoredContent?.imageMessage?.caption ||
+          restoredContent?.videoMessage?.caption ||
+          restoredContent?.documentMessage?.caption ||
+          restoredContent?.buttonsResponseMessage?.selectedDisplayText ||
+          restoredContent?.listResponseMessage?.title ||
+          restoredContent?.templateButtonReplyMessage?.selectedDisplayText ||
           "";
 
         const senderJid =
@@ -1036,6 +1052,7 @@ const notifiedStatusOwners = new Set();
           saved.key?.senderPn ||
           saved.key?.participantPn ||
           saved.key?.participant ||
+          (saved.jid?.endsWith("@s.whatsapp.net") ? saved.jid : "") ||
           deletedKey.senderPn ||
           key.senderPn ||
           deletedKey.participant ||
@@ -1047,12 +1064,12 @@ const notifiedStatusOwners = new Set();
 
         const phone = cleanJid
           .replace("@s.whatsapp.net", "")
-          .replace(/\\D/g, "");
+          .replace(/\D/g, "");
 
         const displayName =
           String(saved.senderName || saved.pushName || "User")
             .replace(/^@+/, "")
-            .replace(/\\s+/g, " ")
+            .replace(/\s+/g, " ")
             .trim() || "User";
 
         const mentionJid =
