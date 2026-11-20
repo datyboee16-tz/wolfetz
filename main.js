@@ -155,25 +155,31 @@ async function startBot(
 
   try {
     if (
-      false &&
       sessionId === "owner" &&
       process.env.PAIRING_RESET === "true" &&
-      !globalThis.wolfePairingResetDone
+      !fs.existsSync(path.join(authDir, ".owner-pairing-reset-done"))
     ) {
-      globalThis.wolfePairingResetDone = true;
-      console.log("🧹 Resetting owner auth files...");
-      if (fs.existsSync(authDir)) {
-        for (const file of fs.readdirSync(authDir)) {
-          const fullPath = path.join(authDir, file);
-          try {
-            if (fs.lstatSync(fullPath).isFile()) {
-              fs.unlinkSync(fullPath);
-            }
-          } catch (e) {
-            console.log("⚠️ Could not remove:", file, e.message);
+      console.log("🧹 Resetting OWNER auth only...");
+      fs.mkdirSync(authDir, { recursive: true });
+      const backupDir = path.join(authDir, "owner-auth-backup-" + Date.now());
+      fs.mkdirSync(backupDir, { recursive: true });
+
+      for (const file of fs.readdirSync(authDir)) {
+        const fullPath = path.join(authDir, file);
+        try {
+          if (file !== path.basename(backupDir) && fs.lstatSync(fullPath).isFile()) {
+            fs.renameSync(fullPath, path.join(backupDir, file));
           }
+        } catch (e) {
+          console.log("⚠️ OWNER backup warning:", file, e.message);
         }
       }
+
+      fs.writeFileSync(
+        path.join(authDir, ".owner-pairing-reset-done"),
+        new Date().toISOString()
+      );
+      console.log("✅ OWNER auth backed up; client folders untouched.");
     }
 
     const { state, saveCreds } =
