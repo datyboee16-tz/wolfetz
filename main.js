@@ -1,7 +1,6 @@
 const {
   default: makeWASocket,
   useMultiFileAuthState,
-  downloadMediaMessage,
   DisconnectReason
 } = require("@whiskeysockets/baileys");
 
@@ -75,7 +74,6 @@ const CLIENT_MENU = `
 ┃
 ┃  ◈ 𝐁𝐎𝐓 𝐒𝐘𝐒𝐓𝐄𝐌
 ┃
-┃  🛡️ Anti-Delete   • ACTIVE
 ┃  👁️ Status View   • ACTIVE
 ┃  💜 Status React  • ACTIVE
 ┃  🤖 Auto Reply    • ACTIVE
@@ -117,7 +115,6 @@ const OWNER_MENU = `
 ┃
 ┃  ◈ 𝐒𝐘𝐒𝐓𝐄𝐌 𝐒𝐓𝐀𝐓𝐔𝐒
 ┃
-┃  🛡️ Anti-Delete   • ACTIVE
 ┃  👁️ Status View   • ACTIVE
 ┃  💜 Status React  • ACTIVE
 ┃  🤖 Auto Reply    • ACTIVE
@@ -149,8 +146,6 @@ async function startBot(
   runtime.starting = true;
   if (sessionId === "owner") ownerQrCode = null;
 
-  const messageStore = new Map();
-    let mediaCacheBytes = 0;
   runtime.pairingRequested ??= false;
 
   try {
@@ -192,12 +187,6 @@ async function startBot(
 
     const sock = makeWASocket({
       auth: state,
-      getMessage: async (key) => {
-        const saved = messageStore.get(
-          `${key.remoteJid || ""}:${key.id}`
-        );
-        return saved?.message || undefined;
-      },
       agent,
       browser: ["Ubuntu", "Chrome", "120.0.0"],
       logger: P({ level: "silent" }),
@@ -408,120 +397,6 @@ async function startBot(
         if (sessionId === "owner") console.log("OWNER MESSAGE JID:", msg.key?.remoteJid, "ALT:", msg.key?.remoteJidAlt);
         if (!jid) continue;
 
-        // 🛡️ SAVE MESSAGE FOR SESSION-ISOLATED ANTI-DELETE
-        if (msg.key?.id) {
-          const savedMessage = {
-            jid,
-            key: msg.key,
-            message: msg.message,
-            senderName: msg.pushName || "",
-            senderPn: msg.key?.senderPn || msg.key?.participantPn || msg.key?.participant || "",
-            participant: msg.key?.participant || "",
-            participantPn: msg.key?.participantPn || msg.key?.senderPn || "",
-            text:
-              msg.message?.conversation ||
-              msg.message?.extendedTextMessage?.text ||
-              msg.message?.imageMessage?.caption ||
-              msg.message?.videoMessage?.caption ||
-              msg.message?.documentMessage?.caption ||
-              "",
-            mediaBuffer: null
-          };
-
-          const cacheKey = `${jid}:${msg.key.id}`;
-          const previous = messageStore.get(cacheKey);
-
-          if (previous?.mediaBuffer) {
-            mediaCacheBytes -= previous.mediaBuffer.length;
-          }
-
-          messageStore.set(cacheKey, savedMessage);
-
-          // Download supported media with per-session memory limits.
-          const mediaTypes = [
-            "imageMessage",
-            "videoMessage",
-            "audioMessage",
-            "documentMessage",
-            "stickerMessage"
-          ];
-
-          let mediaContent = msg.message;
-          let mediaType = null;
-
-          while (mediaContent && typeof mediaContent === "object") {
-            mediaType = mediaTypes.find(type => mediaContent[type]) || null;
-            if (mediaType) break;
-
-            const wrapped =
-              mediaContent.ephemeralMessage?.message ||
-              mediaContent.viewOnceMessage?.message ||
-              mediaContent.viewOnceMessageV2?.message ||
-              mediaContent.viewOnceMessageV2Extension?.message ||
-              mediaContent.documentWithCaptionMessage?.message;
-
-            if (!wrapped) break;
-            mediaContent = wrapped;
-          }
-
-          if (mediaType) {
-            savedMessage.mediaDownloadPromise = (async () => {
-              try {
-                const buffer = await downloadMediaMessage(
-                  msg,
-                  "buffer",
-                  {},
-                  {
-                    logger: P({ level: "silent" }),
-                    reuploadRequest: sock.updateMediaMessage
-                  }
-                );
-
-                if (
-                  Buffer.isBuffer(buffer) &&
-                  buffer.length <= 32 * 1024 * 1024 &&
-                  mediaCacheBytes + buffer.length <= 64 * 1024 * 1024
-                ) {
-                  savedMessage.mediaBuffer = buffer;
-                  savedMessage.mediaType = mediaType;
-                  savedMessage.mediaMessage = mediaContent[mediaType];
-                  mediaCacheBytes += buffer.length;
-                  console.log("✅ MEDIA CACHED:", mediaType, buffer.length);
-                } else {
-                  console.log(
-                    "⚠️ MEDIA CACHE SKIPPED:",
-                    mediaType,
-                    Buffer.isBuffer(buffer) ? buffer.length : "no buffer",
-                    "cached bytes:",
-                    mediaCacheBytes
-                  );
-                }
-
-                return buffer;
-              } catch (err) {
-                console.log("⚠️ MEDIA CACHE FAILED:", mediaType, err.message);
-                return null;
-              }
-            })();
-
-            await savedMessage.mediaDownloadPromise;
-          }
-
-          while (messageStore.size > 500) {
-            const firstKey = messageStore.keys().next().value;
-            const removed = messageStore.get(firstKey);
-
-            if (removed?.mediaBuffer) {
-              mediaCacheBytes = Math.max(
-                0,
-                mediaCacheBytes - removed.mediaBuffer.length
-              );
-            }
-
-            messageStore.delete(firstKey);
-          }
-        }
-
         const text =
           msg.message.conversation ||
           msg.message.extendedTextMessage?.text ||
@@ -529,7 +404,7 @@ async function startBot(
           msg.message.videoMessage?.caption ||
           "";
 
-        // ⌨️ Keep typing active for up to 60 seconds on incoming text.
+        // ⌨️ Alternate typing and recording for 60 seconds.
         if (text && !msg.key?.fromMe && jid !== "status@broadcast") {
           try {
             if (!globalThis.wolfeTypingTimers) {
@@ -546,13 +421,17 @@ async function startBot(
 
             await sock.sendPresenceUpdate("composing", jid);
 
+            let nextPresence = "recording";
+
             const interval = setInterval(async () => {
               try {
-                await sock.sendPresenceUpdate("composing", jid);
+                await sock.sendPresenceUpdate(nextPresence, jid);
+                nextPresence =
+                  nextPresence === "recording" ? "composing" : "recording";
               } catch (e) {
-                console.log("⚠️ TYPING REFRESH ERROR:", e.message);
+                console.log("⚠️ PRESENCE SWITCH ERROR:", e.message);
               }
-            }, 10000);
+            }, 5000);
 
             const timeout = setTimeout(async () => {
               clearInterval(interval);
@@ -564,7 +443,7 @@ async function startBot(
 
             globalThis.wolfeTypingTimers.set(typingKey, { interval, timeout });
           } catch (e) {
-            console.log("⚠️ TYPING ERROR:", e.message);
+            console.log("⚠️ PRESENCE ERROR:", e.message);
           }
         }
 
@@ -871,7 +750,6 @@ if (!text.startsWith(PREFIX)) continue;
       }
     });
 
-    // 🛡️ ANTI-DELETE — BAILEYS REVOKE
 
     // 👀 INSTANT STATUS VIEW + 💜 REACTION
     const processedStatuses = new Set();
@@ -971,184 +849,6 @@ const notifiedStatusOwners = new Set();
         console.log("💜 WOLFE STATUS REACTION DONE:", statusId);
       }
     });
-
-    sock.ev.on("messages.update", async (updates) => {
-  for (const item of updates) {
-    const key = item.key || {};
-    const update = item.update || {};
-
-    if (key.remoteJid === "status@broadcast") continue;
-    if (!key.id || update.messageStubType !== 1) continue;
-
-    const deletedKey = update.key || key;
-    const deletedId = deletedKey.id || key.id;
-    const deletedChat = deletedKey.remoteJid || key.remoteJid || "";
-
-    console.log("🛡️ DELETE DETECTED:", deletedId, "CHAT:", deletedChat);
-
-    const saved =
-      messageStore.get(`${deletedChat}:${deletedId}`) ||
-      messageStore.get(`${key.remoteJid || ""}:${deletedId}`) ||
-      [...messageStore.values()].find(entry => entry.key?.id === deletedId);
-
-    const recipientJid = String(
-      sessionId === "owner"
-        ? OWNER_JID
-        : (sessionJid || sock.user?.id || "")
-    ).replace(/:\d+(?=@s\.whatsapp\.net$)/, "");
-
-    if (!recipientJid) {
-      console.log("❌ ANTI-DELETE: recipient JID missing");
-      continue;
-    }
-
-    if (!saved) {
-      console.log("⚠️ ANTI-DELETE: original message not found:", deletedId);
-      try {
-        await sock.sendMessage(recipientJid, {
-          text: "🗑️ WOLFE — Ujumbe umefutwa, lakini haukuwa kwenye cache."
-        });
-      } catch (err) {
-        console.log("❌ ANTI-DELETE NOTICE FAILED:", err.message);
-      }
-      continue;
-    }
-
-    // Fungua wrappers za WhatsApp kama ephemeral/view-once.
-    let content = saved.message;
-    while (content && typeof content === "object") {
-      const nested =
-        content.ephemeralMessage?.message ||
-        content.viewOnceMessage?.message ||
-        content.viewOnceMessageV2?.message ||
-        content.viewOnceMessageV2Extension?.message ||
-        content.documentWithCaptionMessage?.message;
-
-      if (!nested) break;
-      content = nested;
-    }
-
-    const original =
-      content?.conversation ||
-      content?.extendedTextMessage?.text ||
-      content?.imageMessage?.caption ||
-      content?.videoMessage?.caption ||
-      content?.documentMessage?.caption ||
-      content?.buttonsResponseMessage?.selectedDisplayText ||
-      content?.listResponseMessage?.title ||
-      content?.templateButtonReplyMessage?.selectedDisplayText ||
-      saved.text ||
-      "";
-
-    const mediaTypes = [
-      "imageMessage", "videoMessage", "audioMessage",
-      "documentMessage", "stickerMessage"
-    ];
-
-    const mediaType =
-      saved.mediaType ||
-      mediaTypes.find(type => content?.[type]) ||
-      null;
-
-    const mediaMessage =
-      saved.mediaMessage ||
-      (mediaType ? content?.[mediaType] : null);
-
-    const senderJid = String(
-      saved.senderPn ||
-      saved.participantPn ||
-      saved.key?.senderPn ||
-      saved.key?.participantPn ||
-      saved.key?.participant ||
-      deletedKey.senderPn ||
-      deletedKey.participant ||
-      ""
-    ).replace(/:\d+(?=@s\.whatsapp\.net$)/, "");
-
-    const phone = senderJid
-      .replace("@s.whatsapp.net", "")
-      .replace(/\D/g, "");
-
-    const displayName = String(saved.senderName || "WhatsApp user")
-      .replace(/^@+/, "")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    const notice =
-      "🗑️ WOLFE ANTI-DELETE\n" +
-      "👤 Sender: " + displayName + "\n" +
-      (phone ? "📱 Number: " + phone + "\n" : "") +
-      "💬 Original message:\n" +
-      (original || (mediaType ? "[Media message]" : "[No text content]"));
-
-    try {
-      await sock.sendMessage(recipientJid, { text: notice });
-      console.log("✅ ANTI-DELETE TEXT SENT:", deletedId);
-
-      // Subiri download iliyokuwa imeanza wakati ujumbe unapokelewa.
-      if (saved.mediaDownloadPromise) {
-        await saved.mediaDownloadPromise;
-      }
-
-      let buffer = saved.mediaBuffer;
-
-      // Jaribu tena kama buffer haikuhifadhiwa.
-      if (!Buffer.isBuffer(buffer) && mediaType) {
-        try {
-          buffer = await downloadMediaMessage(
-            { key: saved.key, message: saved.message },
-            "buffer",
-            {},
-            {
-              logger: P({ level: "silent" }),
-              reuploadRequest: sock.updateMediaMessage
-            }
-          );
-        } catch (err) {
-          console.log("❌ MEDIA RECOVERY FAILED:", err.message);
-        }
-      }
-
-      if (Buffer.isBuffer(buffer) && mediaType === "imageMessage") {
-        await sock.sendMessage(recipientJid, {
-          image: buffer,
-          caption: mediaMessage?.caption || "📎 Restored deleted image"
-        });
-      } else if (Buffer.isBuffer(buffer) && mediaType === "videoMessage") {
-        await sock.sendMessage(recipientJid, {
-          video: buffer,
-          caption: mediaMessage?.caption || "📎 Restored deleted video"
-        });
-      } else if (Buffer.isBuffer(buffer) && mediaType === "audioMessage") {
-        await sock.sendMessage(recipientJid, {
-          audio: buffer,
-          mimetype: mediaMessage?.mimetype || "audio/ogg; codecs=opus",
-          ptt: Boolean(mediaMessage?.ptt)
-        });
-      } else if (Buffer.isBuffer(buffer) && mediaType === "documentMessage") {
-        await sock.sendMessage(recipientJid, {
-          document: buffer,
-          mimetype: mediaMessage?.mimetype || "application/octet-stream",
-          fileName: mediaMessage?.fileName || "restored-file",
-          caption: mediaMessage?.caption || "📎 Restored deleted document"
-        });
-      } else if (Buffer.isBuffer(buffer) && mediaType === "stickerMessage") {
-        await sock.sendMessage(recipientJid, { sticker: buffer });
-      } else if (mediaType) {
-        console.log("⚠️ MEDIA NOT RESTORED:", mediaType, "buffer unavailable");
-      }
-
-      console.log("✅ ANTI-DELETE COMPLETE:", deletedId, "SESSION:", sessionId);
-    } catch (err) {
-      console.log("❌ ANTI-DELETE ERROR:", err.message);
-    }
-
-    // Cache inaachwa hadi itoke kwa limit ya kawaida ya messages 500.
-    // Hii inaruhusu retry ikiwa kutuma media kumeshindwa.
-  }
-});
-
-    // 🛡️ ANTI-DELETE — TEXT + SENDER ID
 
 
   } catch (err) {
