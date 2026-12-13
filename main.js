@@ -1,7 +1,8 @@
 const {
   default: makeWASocket,
   useMultiFileAuthState,
-  DisconnectReason
+  DisconnectReason,
+  fetchLatestWaWebVersion
 } = require("@whiskeysockets/baileys");
 
 const P = require("pino");
@@ -185,7 +186,11 @@ async function startBot(
       family: 4
     });
 
+    const { version } = await fetchLatestWaWebVersion();
+    console.log("WhatsApp Web version:", version);
+
     const sock = makeWASocket({
+      version,
       auth: state,
       agent,
       browser: ["Ubuntu", "Chrome", "120.0.0"],
