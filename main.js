@@ -12,6 +12,73 @@ const QRCode = require("qrcode");
 const fs = require("fs");
 const path = require("path");
 
+const envFile = path.join(__dirname, ".env");
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (match && process.env[match[1]] === undefined) {
+      process.env[match[1]] = match[2].replace(/^["']|["']$/g, "");
+    }
+  }
+}
+
+
+
+async function askOpenRouter(prompt) {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  const baseUrl = process.env.DEEPSEEK_BASE_URL || "https://openrouter.ai/api/v1";
+  const model = process.env.DEEPSEEK_MODEL || "openrouter/free";
+
+  if (!apiKey) throw new Error("OPENROUTER_API_KEY missing");
+
+  const endpoint = new URL("/chat/completions", baseUrl);
+  const payload = JSON.stringify({
+    model,
+    messages: [
+      {
+        role: "system",
+        content: "You are WOLFE AI, a helpful WhatsApp assistant. Reply clearly and concisely. Use Swahili when the user writes Swahili."
+      },
+      { role: "user", content: prompt }
+    ],
+    temperature: 0.7
+  });
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(endpoint, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(payload),
+        "X-Title": "WOLFE TZ"
+      },
+      timeout: 30000
+    }, res => {
+      let data = "";
+      res.on("data", chunk => data += chunk);
+      res.on("end", () => {
+        try {
+          const parsed = JSON.parse(data);
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            return reject(new Error(parsed.error?.message || `API HTTP ${res.statusCode}`));
+          }
+          const answer = parsed.choices?.[0]?.message?.content;
+          if (!answer) return reject(new Error("Empty AI response"));
+          resolve(answer.trim());
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+
+    req.on("timeout", () => req.destroy(new Error("AI request timed out")));
+    req.on("error", reject);
+    req.write(payload);
+    req.end();
+  });
+}
+
 const AUTH_DIR = "./auth_info";
 const PREFIX = "!";
 
@@ -76,7 +143,7 @@ const CLIENT_MENU = `
 ┃  ◈ 𝐁𝐎𝐓 𝐒𝐘𝐒𝐓𝐄𝐌
 ┃
 ┃  👁️ Status View   • ACTIVE
-┃  💜 Status React  • ACTIVE
+┃  💜 Status React  • OFF
 ┃  🤖 Auto Reply    • ACTIVE
 ┃
 ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
@@ -117,7 +184,7 @@ const OWNER_MENU = `
 ┃  ◈ 𝐒𝐘𝐒𝐓𝐄𝐌 𝐒𝐓𝐀𝐓𝐔𝐒
 ┃
 ┃  👁️ Status View   • ACTIVE
-┃  💜 Status React  • ACTIVE
+┃  💜 Status React  • OFF
 ┃  🤖 Auto Reply    • ACTIVE
 ┃
 ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
@@ -702,6 +769,18 @@ if (!text.startsWith(PREFIX)) continue;
             "┃ 🛡️ Security: ACTIVE\n" +
             "╰━━━━━━━━━━━━━━━━━━╯";
 
+        } else if (command === "!ai") {
+          if (!args) {
+            reply = "🤖 WOLFE AI\\nTumia: !ai swali lako";
+          } else {
+            try {
+              reply = await askOpenRouter(args);
+            } catch (e) {
+              console.log("OPENROUTER ERROR:", e.message);
+              reply = "⚠️ WOLFE AI haipatikani kwa sasa. Jaribu tena.";
+            }
+          }
+
         } else if (command === "!tts") {
           reply = args
             ? "╭━━〔 🔊 𝐖𝐎𝐋𝐅𝐄 𝐓𝐓𝐒 〕━━╮\\n" +
@@ -740,7 +819,8 @@ if (!text.startsWith(PREFIX)) continue;
           "!menu",
           "!alive",
           "!addclient",
-          "!ping"
+          "!ping",
+          "!ai"
         ]);
         if (!keepCommands.has(command)) {
           try {
@@ -826,32 +906,7 @@ const notifiedStatusOwners = new Set();
           console.log("⚠️ STATUS VIEW ERROR:", e.message);
         }
 
-        try {
-          const reactionKey = status.key;
-
-          if (!statusOwner) {
-            console.log("⚠️ STATUS LIKE SKIPPED: owner unknown");
-          } else {
-            await sock.sendMessage("status@broadcast", {
-              react: {
-                text: "💜",
-                key: reactionKey
-              }
-            }, {
-              statusJidList: [statusOwner]
-            });
-
-            console.log("💜 STATUS AUTO-LIKED:", statusId, "OWNER:", statusOwner);
-          }
-
-          console.log("💜 STATUS REACTION SENT:", statusId);
-          console.log("💜 REACTION PARTICIPANT:", reactionKey.participant);
-        } catch (e) {
-          console.log("⚠️ STATUS REACTION ERROR:", e.message);
-        }
-
-        // 💜 Native WhatsApp status reaction only — NO CHAT MESSAGE
-        console.log("💜 WOLFE STATUS REACTION DONE:", statusId);
+        // Status auto-reaction removed.
       }
     });
 
